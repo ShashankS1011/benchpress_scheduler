@@ -25,6 +25,24 @@ describe('Onboarding checklist', () => {
     expect(w.find('[data-testid=checklist-no-host]').exists()).toBe(false)
   })
 
+  it('with Google set up: Connect your Google Calendar is the third step and opens Calendars and apps', async () => {
+    const w = show({
+      items: [
+        { key: 'profile', done: true },
+        { key: 'availability', done: true },
+        { key: 'calendar', done: false },
+        { key: 'event_type', done: false },
+        { key: 'share', done: false },
+      ],
+    })
+    const titles = w.findAll('[data-testid^=step-]').filter((s) => !s.attributes('data-testid')!.startsWith('step-action-'))
+    expect(titles.map((s) => s.attributes('data-testid'))).toEqual(['step-profile', 'step-availability', 'step-calendar', 'step-event_type', 'step-share'])
+    expect(w.get('[data-testid=step-calendar]').text()).toContain('Connect your Google Calendar')
+    expect(w.text()).toContain('2 of 5 done')
+    await w.get('[data-testid=step-action-calendar]').trigger('click')
+    expect(push).toHaveBeenCalledWith('/integrations')
+  })
+
   it('tells an admin without a host profile why there are no steps, and opens People', async () => {
     const w = show({ noHost: true, admin: true })
     const note = w.get('[data-testid=checklist-no-host]')

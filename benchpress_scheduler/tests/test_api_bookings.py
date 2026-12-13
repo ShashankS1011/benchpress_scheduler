@@ -326,6 +326,25 @@ class TestDashboard(Base):
 		self.assertEqual(self.call("admin", "get_dashboard")["checklist"], [])
 		self.assertEqual(self.status_of("nobody", "get_dashboard"), 403)
 
+	def test_checklist_has_the_google_calendar_step_third_once_google_is_set_up(self):
+		from benchpress_scheduler.integrations import state
+
+		with mock.patch.object(state, "google_client_configured", return_value=False):
+			keys = [c["key"] for c in self.call("host_a", "get_dashboard")["checklist"]]
+		self.assertEqual(keys, ["profile", "availability", "event_type", "share"])
+		with (
+			mock.patch.object(state, "google_client_configured", return_value=True),
+			mock.patch.object(state, "host_calendar_connection", return_value=None),
+		):
+			steps = self.call("host_a", "get_dashboard")["checklist"]
+		self.assertEqual([c["key"] for c in steps], ["profile", "availability", "calendar", "event_type", "share"])
+		self.assertFalse(steps[2]["done"])
+		with (
+			mock.patch.object(state, "google_client_configured", return_value=True),
+			mock.patch.object(state, "host_calendar_connection", return_value={"name": "conn"}),
+		):
+			self.assertTrue(self.call("host_a", "get_dashboard")["checklist"][2]["done"])
+
 	def test_pending_and_today(self):
 		w = self.w
 		ev = factory.make_event(host=w.host_a.name, requires_confirmation=1)

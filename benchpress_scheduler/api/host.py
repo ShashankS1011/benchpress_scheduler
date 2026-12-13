@@ -19,6 +19,7 @@ from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import slots as slots_engine
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.validation import HOST_PHOTO_PREFIXES, is_site_file, utcnow
+from benchpress_scheduler.integrations import state as integration_state
 from benchpress_scheduler.jobs import outbox
 from benchpress_scheduler.permissions import _my_teams, booking_reach
 
@@ -527,7 +528,8 @@ def get_reschedule_slots(uid: str, month: str):
 
 
 def _checklist(host) -> list[dict]:
-	"""First-run steps. A user without a host profile (an admin only) has none."""
+	"""First-run steps. A user without a host profile (an admin only) has none. "Connect your Google Calendar" is a
+	step only once an admin has saved the Google client: before that the host has nothing to connect."""
 	if not host:
 		return []
 	row = frappe.db.get_value(
@@ -539,12 +541,17 @@ def _checklist(host) -> list[dict]:
 	)
 	has_event = bool(frappe.db.exists("Scheduler Event Type", {"owner_kind": "Host", "host": host}))
 	has_booking = bool(frappe.db.exists("Scheduler Booking Host", {"host": host, "parenttype": BOOKING}))
-	return [
+	steps = [
 		{"key": "profile", "done": bool(row.display_name and row.timezone and row.slug)},
 		{"key": "availability", "done": has_hours},
+	]
+	if integration_state.google_client_configured():
+		steps.append({"key": "calendar", "done": bool(integration_state.host_calendar_connection(host))})
+	steps += [
 		{"key": "event_type", "done": has_event},
 		{"key": "share", "done": has_booking},
 	]
+	return steps
 
 
 def period_counts(reach, now=None) -> dict:
