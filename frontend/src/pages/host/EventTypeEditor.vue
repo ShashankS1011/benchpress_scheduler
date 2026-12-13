@@ -19,6 +19,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
+import WatchVideo from '@/components/common/WatchVideo.vue'
 import { UiAlertDialog, UiButton, UiCollapsible, UiDataState, UiLink, UiTabs, UiTooltip, type UiDataStatus, type UiTab } from '@/components/ui'
 import DetailsTab, { type TeamLite } from '@/components/host/eventtype/DetailsTab.vue'
 import LimitsTab from '@/components/host/eventtype/LimitsTab.vue'
@@ -505,6 +506,7 @@ const leaveText = computed(() => __('Your changes to {0} are lost.', [form.title
     <div data-testid="editor-head">
       <PageHeader :title="pageTitle" :back="{ label: __('Event types'), to: '/event-types', testid: 'back' }">
         <template #actions>
+          <WatchVideo :video="isTeam ? 'round-robin' : 'create-event-type'" />
           <UiTooltip :text="__('Save first')" :disabled="!isNew">
             <UiButton
               variant="secondary"

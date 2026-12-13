@@ -1,0 +1,61 @@
+WEBVTT
+
+1
+00:00:00.400 --> 00:00:05.267
+In Benchpress Scheduler, an event type is a kind of meeting, with its own booking link.
+
+2
+00:00:05.333 --> 00:00:06.833
+Let's create one.
+
+3
+00:00:07.633 --> 00:00:11.233
+Open Event types from the side menu, and press New event type.
+
+4
+00:00:12.300 --> 00:00:16.800
+You can start from a template, or choose Blank and set everything yourself.
+
+5
+00:00:17.867 --> 00:00:21.500
+Give it a title. The link name follows the title as you type.
+
+6
+00:00:22.567 --> 00:00:25.100
+Pick a duration, and the kind of meeting.
+
+7
+00:00:25.167 --> 00:00:27.967
+One-on-one means one host meets one invitee.
+
+8
+00:00:29.033 --> 00:00:36.300
+Under Availability and limits, choose the weekly hours it follows, how much notice you need, and how far ahead people may book.
+
+9
+00:00:37.367 --> 00:00:42.733
+Under Location, decide where you meet: a video call, Google Meet, a phone call, or in person.
+
+10
+00:00:43.800 --> 00:00:49.200
+Questions lets you ask for anything you need before the meeting. Name and email are always asked.
+
+11
+00:00:50.267 --> 00:00:52.600
+When it looks right, press Create.
+
+12
+00:00:53.667 --> 00:00:55.767
+Your event type is live.
+
+13
+00:00:55.833 --> 00:00:59.533
+Copy its link, or embed the booking page on your own website.
+
+14
+00:01:00.600 --> 00:01:03.167
+It now sits in your list, ready to share.
+
+15
+00:01:04.233 --> 00:01:07.933
+That's all it takes. Next, see how a team shares its bookings.

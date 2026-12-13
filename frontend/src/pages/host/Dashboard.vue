@@ -11,6 +11,7 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } fr
 import { useRoute } from 'vue-router'
 import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
+import WatchVideo from '@/components/common/WatchVideo.vue'
 import { UiButton, UiDataState, UiLink, failureState } from '@/components/ui'
 import type { UiDataStatus } from '@/components/ui'
 import OnboardingChecklist from '@/components/host/OnboardingChecklist.vue'
@@ -254,7 +255,11 @@ async function confirmDecline() {
 </script>
 
 <template>
-  <PageHeader :title="__('Dashboard')" :subtitle="today" />
+  <PageHeader :title="__('Dashboard')" :subtitle="today">
+    <template #actions>
+      <WatchVideo video="how-it-works" :label="__('How it works')" />
+    </template>
+  </PageHeader>
 
   <UiDataState :state="state">
     <template #loading>

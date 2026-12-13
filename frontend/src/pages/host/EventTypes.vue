@@ -12,6 +12,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
+import WatchVideo from '@/components/common/WatchVideo.vue'
 import { UiAlertDialog, UiButton, UiDataState, UiMenu, UiTabs, type UiDataStatus, type UiMenuGroup } from '@/components/ui'
 import EventTypeCard, { type EventTypeRowData } from '@/components/host/eventtype/EventTypeCard.vue'
 import { previewPath } from '@/components/host/eventtype/model'
@@ -204,6 +205,7 @@ async function confirmDelete() {
 <template>
   <PageHeader :title="__('Event types')" :subtitle="__('Meetings people can book with you.')">
     <template #actions>
+      <WatchVideo video="create-event-type" />
       <UiMenu :groups="newMenu" align="end" content-class="w-64" :aria-label="__('New event type')">
         <template #trigger>
           <UiButton variant="primary" icon="lucide-plus" icon-right="lucide-chevron-down" :label="__('New event type')" class="max-sm:w-full" data-testid="new-event-type" />

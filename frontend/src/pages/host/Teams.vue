@@ -9,6 +9,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
+import WatchVideo from '@/components/common/WatchVideo.vue'
 import { UiBadge, UiButton, UiDataState, UiDialog, UiForm, UiInput, UiLink, UiPanel, UiSkeleton, UiTextarea, UiVisuallyHidden, stateOf } from '@/components/ui'
 import { api } from '@/api'
 import { __, plural } from '@/i18n'
@@ -92,8 +93,9 @@ async function create() {
 
 <template>
   <PageHeader :title="__('Teams')" :subtitle="__('Team members and how bookings are shared')">
-    <template v-if="admin" #actions>
-      <UiButton variant="primary" icon="lucide-plus" :label="__('New team')" data-testid="team-new" @click="openCreate" />
+    <template #actions>
+      <WatchVideo video="create-team" />
+      <UiButton v-if="admin" variant="primary" icon="lucide-plus" :label="__('New team')" data-testid="team-new" @click="openCreate" />
     </template>
   </PageHeader>
 

@@ -1,0 +1,57 @@
+WEBVTT
+
+1
+00:00:00.400 --> 00:00:05.500
+Here's how Benchpress Scheduler works, from the admin's first step to a customer's booking.
+
+2
+00:00:06.300 --> 00:00:10.300
+An admin invites the people who take meetings, and puts them in a team.
+
+3
+00:00:11.367 --> 00:00:17.667
+Each of them signs in, and works through Get ready: a profile, their weekly hours, and their Google Calendar.
+
+4
+00:00:18.733 --> 00:00:25.000
+Connecting Google takes one click. Their real calendar then blocks busy times, and new bookings land in it.
+
+5
+00:00:25.067 --> 00:00:28.867
+Nobody needs the Google Cloud console. The site is set up once.
+
+6
+00:00:29.933 --> 00:00:34.233
+The team's manager creates a round robin event type, and adds the hosts.
+
+7
+00:00:35.300 --> 00:00:41.167
+Customers open the team's link. They need no account, and they only see times when at least one host is free.
+
+8
+00:00:42.233 --> 00:00:44.400
+They pick a day, and a time.
+
+9
+00:00:45.467 --> 00:00:47.833
+Fill in a few details, and confirm.
+
+10
+00:00:48.900 --> 00:00:54.700
+The booking is confirmed straight away, with the person they'll meet, and links to reschedule or cancel.
+
+11
+00:00:55.767 --> 00:00:59.933
+A confirmation email follows, with a calendar invite and the video link.
+
+12
+00:01:01.000 --> 00:01:04.467
+On the team's side, the booking lands with the next free host.
+
+13
+00:01:05.533 --> 00:01:09.233
+And it shows who it went to, and why: assigned by round robin.
+
+14
+00:01:10.300 --> 00:01:15.867
+One link for your whole team, and every meeting with the right person. That's Benchpress Scheduler.
