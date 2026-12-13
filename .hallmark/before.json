@@ -821,8 +821,7 @@
     "client-error",
     "client-id",
     "client-save",
-    "client-secret",
-    "zoho-dc"
+    "client-secret"
    ],
    "ids": [],
    "scripts": []
@@ -1669,8 +1668,7 @@
     "integrations-loading",
     "open-log",
     "own-cards",
-    "test",
-    "zoho-note"
+    "test"
    ],
    "ids": [],
    "scripts": []
@@ -2657,8 +2655,6 @@
    "webhooks-error",
    "weekly-hours",
    "weekly-panel",
-   "zoho-dc",
-   "zoho-note",
    "zone-change",
    "zone-line",
    "zone-note",

@@ -185,7 +185,7 @@ const formatOptions = computed(() => [
   { value: '12h', label: __('12 hour') },
   { value: '24h', label: __('24 hour') },
 ])
-const PROVIDER = { google: 'Google Calendar', zoho: 'Zoho Calendar' } as Record<string, string>
+const PROVIDER = { google: 'Google Calendar' } as Record<string, string>
 function calState(s: string): { label: string; tone: string } {
   if (s === 'not_configured') return { label: __('Not set up yet'), tone: 'neutral' }
   return badgeOf(s)

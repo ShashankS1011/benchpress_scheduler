@@ -27,27 +27,27 @@ BOOKING = "bk-reuse-core-lock"
 
 class TestBookingLock(IntegrationTestCase):
 	def test_a_second_holder_gets_a_retryable_busy_and_the_lock_is_released(self):
-		with locks.booking_lock(BOOKING, "crm"):
+		with locks.booking_lock(BOOKING, "calendar"):
 			with self.assertRaises(ProviderError) as busy:
-				with locks.booking_lock(BOOKING, "crm", wait=0):
+				with locks.booking_lock(BOOKING, "calendar", wait=0):
 					self.fail("two holders at once")
 		self.assertEqual((busy.exception.code, busy.exception.retryable), ("busy", True))
 		self.assertEqual(busy.exception.retry_after, locks.RETRY_AFTER_SECONDS)
-		with locks.booking_lock(BOOKING, "crm", wait=0):
+		with locks.booking_lock(BOOKING, "calendar", wait=0):
 			pass
 
 	def test_scopes_are_apart_and_the_key_names_the_site(self):
-		with locks.booking_lock(BOOKING, "crm"):
+		with locks.booking_lock(BOOKING, "calendar"):
 			with locks.booking_lock(BOOKING, "calendar:some-host", wait=0):
 				pass
-		self.assertEqual(locks.lock_name(BOOKING, "crm"), frappe.cache.make_key(f"bps:crm|{BOOKING}"))
-		self.assertIn(str(frappe.conf.db_name).encode(), locks.lock_name(BOOKING, "crm"))
+		self.assertEqual(locks.lock_name(BOOKING, "calendar"), frappe.cache.make_key(f"bps:calendar|{BOOKING}"))
+		self.assertIn(str(frappe.conf.db_name).encode(), locks.lock_name(BOOKING, "calendar"))
 
 	def test_an_error_inside_releases_the_lock(self):
 		with self.assertRaises(RuntimeError):
-			with locks.booking_lock(BOOKING, "crm"):
+			with locks.booking_lock(BOOKING, "calendar"):
 				raise RuntimeError("provider call failed")
-		with locks.booking_lock(BOOKING, "crm", wait=0):
+		with locks.booking_lock(BOOKING, "calendar", wait=0):
 			pass
 
 	def test_the_lock_outlives_rqs_hard_kill(self):
@@ -56,15 +56,15 @@ class TestBookingLock(IntegrationTestCase):
 	def test_a_holder_whose_lock_ran_out_cannot_store_an_id_or_commit(self):
 		with mock.patch.object(locks, "HOLD_SECONDS", 0.2):
 			with self.assertRaises(ProviderError) as lost:
-				with locks.booking_lock(BOOKING, "crm"):
+				with locks.booking_lock(BOOKING, "calendar"):
 					locks.check_lock_held()  # still ours
 					time.sleep(0.4)
-					engine.set_external("no-such-booking", "zoho_event_id", "EVT1")
+					engine.set_external("no-such-booking", "meet_event", "EVT1")
 		self.assertEqual((lost.exception.code, lost.exception.retryable), ("lock_lost", True))
 		with self.assertRaises(ProviderError):
-			with mock.patch.object(locks, "HOLD_SECONDS", 0.2), locks.booking_lock(BOOKING, "crm"):
+			with mock.patch.object(locks, "HOLD_SECONDS", 0.2), locks.booking_lock(BOOKING, "calendar"):
 				time.sleep(0.4)  # nothing stored, but the final commit is refused too
-		with locks.booking_lock(BOOKING, "crm", wait=0):
+		with locks.booking_lock(BOOKING, "calendar", wait=0):
 			locks.check_lock_held()
 		locks.check_lock_held()  # no lock held: nothing to check
 

@@ -15,7 +15,7 @@
 //   advance  a step that asks the person to do something moves on by itself when the address matches `route` or
 //            `selector` shows. Next always works too.
 // Words follow ux spec 44: plain, short, second person, no exclamation marks, no product names other than
-// Benchpress Scheduler, Google, Zoho and Jitsi.
+// Benchpress Scheduler, Google and Jitsi.
 import type { SettingsKey } from './settings'
 
 export type TourId = 'host' | 'admin'
@@ -88,7 +88,7 @@ export const TOURS: Record<TourId, Tour> = {
         // The Location tab itself (Reka names a tab trigger <base>-trigger-<value>), not its hidden panel.
         target: ['[role="tab"][id$="-trigger-location"]'],
         title: 'Where you meet',
-        body: 'Under Location: Jitsi video works with no set-up. For Google Meet or Zoho Meeting, add that calendar first, under Calendars and apps in Settings. In person, phone and your own video link are there too.',
+        body: 'Under Location: Jitsi video works with no set-up. For Google Meet, add your Google calendar first, under Calendars and apps in Settings. In person, phone and your own video link are there too.',
       },
       {
         id: 'save',
@@ -127,7 +127,7 @@ export const TOURS: Record<TourId, Tour> = {
         target: [id('user-menu')],
         side: 'bottom',
         title: 'Your profile and calendar',
-        body: 'Settings, in this menu, holds your name, photo and time zone. Under Calendars and apps, connect Google or Zoho so busy times there are blocked and new bookings are added to your calendar.',
+        body: 'Settings, in this menu, holds your name, photo and time zone. Under Calendars and apps, connect Google so busy times there are blocked and new bookings are added to your calendar.',
       },
       {
         id: 'done',
@@ -196,7 +196,7 @@ export const TOURS: Record<TourId, Tour> = {
         target: [id('workspace-cards'), id('own-cards')],
         side: 'top',
         title: 'Calendars and apps',
-        body: 'Google and Zoho keys let hosts connect their calendars; a System Manager adds them. Jitsi video works with no set-up. Webhooks send each booking to your other systems.',
+        body: 'Google keys let hosts connect their calendars; a System Manager adds them. Jitsi video works with no set-up. Webhooks send each booking to your other systems.',
       },
       {
         // Assignment rules spec 44-ux §7 (A-08): between Calendars and apps and Teams.

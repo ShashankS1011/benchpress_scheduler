@@ -158,12 +158,11 @@ def when_parts(start, end, tz_name: str, hour12: bool) -> dict:
 WHERE_LABEL = {
 	"Jitsi": "Jitsi video",
 	"Google Meet": "Google Meet",
-	"Zoho Meeting": "Zoho Meeting",
 	"Custom link": "Video meeting",
 	"Phone": "Phone",
 	"In person": "In person",
 }
-LATE_LINK_TYPES = ("Google Meet", "Zoho Meeting")
+LATE_LINK_TYPES = ("Google Meet",)
 
 
 def where_text(view: dict) -> str:
@@ -400,7 +399,7 @@ def build_context(
 		"when_text": when_text(booking.start_utc, booking.end_utc, tz_name, hour12),
 		**when_parts(booking.start_utc, booking.end_utc, tz_name, hour12),
 		"where_text": where_text(view),
-		# a Google Meet or Zoho Meeting link not made yet: the Where row says it follows
+		# a Google Meet link not made yet: the Where row says it follows
 		"link_to_follow": view.get("location_type") in LATE_LINK_TYPES and not view.get("join_url") and kind != "cancelled",
 		"host_names": ", ".join(clean_text(h["display_name"], 80) for h in hosts if h["display_name"]),
 		"short_date": short_date(booking.start_utc, tz_name),
@@ -546,9 +545,9 @@ MEET_WAIT = timedelta(minutes=2)
 
 
 def _wait_for_meet(booking, job) -> None:
-	"""A Google Meet or Zoho Meeting link is made by the meeting job. While that job is still working, the confirmation waits
+	"""A Google Meet link is made by the meeting job. While that job is still working, the confirmation waits
 	(retryable, no sleeping), so the invitee gets one mail with the link. After MEET_WAIT it goes without."""
-	if booking.location_type not in ("Google Meet", "Zoho Meeting") or booking.conference_state != "Pending":
+	if booking.location_type not in LATE_LINK_TYPES or booking.conference_state != "Pending":
 		return
 	meeting = frappe.db.get_value(
 		"Scheduler Job", {"booking": booking.name, "kind": "meeting", "action": "created", "idempotency_key": ["like", "%:meeting"]}, ["status", "creation"], as_dict=True

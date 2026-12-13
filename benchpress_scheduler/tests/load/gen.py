@@ -22,7 +22,7 @@ months back to 3 months ahead), so a host's own bookings never overlap. Status f
 Completed (80 %, 3 % of them no-shows), Cancelled (12 %), Expired or Declined (types that need confirmation), the
 rest Cancelled; future ones Confirmed, Pending (types that need confirmation) or Cancelled. Active rows never share a
 (host, start) lock key. Jobs (the activity log) are written for a sample of the bookings created in the last
-JOB_DAYS (120) days, sized to the jobs target, with mail mostly Sent, calendar and CRM Skipped, a few Failed and
+JOB_DAYS (120) days, sized to the jobs target, with mail mostly Sent, calendar Skipped, a few Failed and
 Dead; with the default 7-day retention most of them are what the daily purge must remove.
 
 Resumable: the state file (sites/<site>/loadtest/gen_state.json) holds the seed, the sizes, the generation `now`
@@ -499,10 +499,11 @@ class World:
 				v.sort()
 		# Jobs: a booking created in the last JOB_DAYS days gets its jobs with probability job_p. Bookings created in
 		# that window: the past starts of the window plus every future booking (all made recently), about
-		# N / 820 * (JOB_DAYS + 90); about 4.2 jobs each (measured on the small run).
+		# N / 820 * (JOB_DAYS + 90); about 3.1 jobs each (4.2 measured on the small run, less the CRM job each created
+		# or cancelled event used to add).
 		days = PAST_DAYS + FUTURE_DAYS
 		self.job_days = JOB_DAYS
-		est = 4.2 * state["bookings_target"] / days * (JOB_DAYS + FUTURE_DAYS)
+		est = 3.1 * state["bookings_target"] / days * (JOB_DAYS + FUTURE_DAYS)
 		self.job_p = min(1.0, state["jobs_target"] / max(1.0, est))
 		self.job_from = self.now - timedelta(days=self.job_days)
 		# cursors and active lock keys from the database (resume)
@@ -699,7 +700,6 @@ def _jobs(world, rnd, out, uid, rows, at, event, seq) -> None:
 	items += [("mail", "Email", x, f"{base}:mail:host:{x}", '{"recipient": "host"}') for x, _r in rows]
 	if event != "pending":
 		items += [("calendar", "", x, f"{base}:calendar:{x}", "{}") for x, _r in rows]
-		items.append(("crm", "Zoho", None, f"{base}:crm", "{}"))
 	for j, (kind, provider, host, key, payload) in enumerate(items):
 		if kind == "mail":
 			r = rnd.random()
@@ -708,7 +708,7 @@ def _jobs(world, rnd, out, uid, rows, at, event, seq) -> None:
 			attempts = 1 if status == "Sent" else 3 if status == "Failed" else 5 if status == "Dead" else 0
 		else:
 			status, attempts = "Skipped", 0
-			reason = "No calendar is connected." if kind == "calendar" else "Zoho CRM is not connected."
+			reason = "No calendar is connected."
 		mod = at + timedelta(seconds=rnd.randint(1, 30))
 		out["j"].append(
 			(f"j{uid[3:16]}{seq}{j:02d}", at, mod, "Administrator", "Administrator", 0, 0, kind, provider, event, status,

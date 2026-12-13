@@ -35,14 +35,13 @@ const providerOptions = computed(() => [
   { value: '', label: __('All providers') },
   { value: 'email', label: __('Email') },
   { value: 'google', label: 'Google' },
-  { value: 'zoho', label: 'Zoho' },
   { value: 'webhook', label: __('Webhooks') },
 ])
 const statusOptions = computed(() => [{ value: '', label: __('All statuses') }, ...STATUSES.map((s) => ({ value: s, label: __(s) }))])
 const filtered = computed(() => !!(provider.value || status.value || booking.value.trim()))
 // Owner, 12 Dec 2026: say what the log is and how long it keeps entries (Workspace setting, 7 days by default).
 const note = () =>
-  __("Every booking email, calendar step, CRM record and webhook for the whole workspace, with its result. Finished entries are removed after the days set in Workspace (7 by default).")
+  __("Every booking email, calendar step and webhook for the whole workspace, with its result. Finished entries are removed after the days set in Workspace (7 by default).")
 const detail = computed(() => ((error.value as { code?: string } | null)?.code ? errorMessage(error.value) : ''))
 const state = computed(() => stateOf({ loading: loading.value, data: rows.value, error: error.value }))
 

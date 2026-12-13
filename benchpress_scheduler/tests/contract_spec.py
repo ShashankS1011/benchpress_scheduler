@@ -59,8 +59,6 @@ SPEC = [
 	("integrations", "get_cards", ("GET",), "HA", "", {}),
 	("integrations", "get_location_options", ("GET",), "HA", "", {}),
 	("integrations", "save_google_client", ("POST",), "SM", "client_id: str, client_secret: str", {"client_id": "FAKE-CLIENT-ID", "client_secret": "FAKE-CLIENT-SECRET"}),
-	("integrations", "save_zoho_client", ("POST",), "SM", "dc: str, client_id: str, client_secret: str", {"dc": "in", "client_id": "FAKE-CLIENT-ID", "client_secret": "FAKE-CLIENT-SECRET"}),
-	("integrations", "save_crm_settings", ("POST",), "A", "settings: dict", {"settings": {"push_leads": True}}),
 	("integrations", "begin_oauth", ("POST",), "HA", "provider: str, scope: str", {"provider": "google", "scope": "host"}),
 	("integrations", "test_connection", ("POST",), "HA", "provider: str, scope: str", {"provider": "google", "scope": "host"}),
 	("integrations", "disconnect", ("POST",), "HA", "provider: str, scope: str", {"provider": "google", "scope": "host"}),
@@ -76,8 +74,6 @@ SPEC = [
 	("integrations", "rotate_webhook_secret", ("POST",), "A", "name: str", {"name": "WH-DEMO-0001"}),
 	("integrations", "delete_webhook", ("POST",), "A", "name: str", {"name": "WH-DEMO-0001"}),
 	("integrations", "send_test_webhook", ("POST",), "A", "name: str", {"name": "WH-DEMO-0001"}),
-	# --- api/oauth.py (plan §3.5): GET, signed-in only
-	("oauth", "zoho_callback", ("GET",), "HA", "code: str = '', state: str = '', location: str = '', error: str = ''", {}),
 ]
 
 # Plan §3.2: per-method limits (ip_limit, event_ref_limit or None for the token methods).

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// R-CAL-02 (ux spec 44 section 6.9 "Calendar choice"): after connecting Google or Zoho Calendar the host ticks the
+// R-CAL-02 (ux spec 44 section 6.9 "Calendar choice"): after connecting Google Calendar the host ticks the
 // calendars that block time on the booking page and picks the one that receives new bookings. A UiForm saved through
 // integrations.set_calendar_selection, which returns the refreshed card (emitted as `saved`). "Saved" shows beside the
 // button (cal-saved) until the next change; no toast (section 10, row 10). Shown only for a connected card that lists

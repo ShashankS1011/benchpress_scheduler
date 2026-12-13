@@ -11,8 +11,6 @@ from frappe.tests import IntegrationTestCase
 
 from benchpress_scheduler.tests.test_int_jobs import JobCase, now
 
-CLIENT_SECRET_1 = "FAKE-zoho-client-secret-AAA111"
-CLIENT_SECRET_2 = "FAKE-zoho-client-secret-BBB222"
 HOOK_SECRET_1 = "FAKE-webhook-secret-CCC333"
 HOOK_SECRET_2 = "FAKE-webhook-secret-DDD444"
 TRACKED = [
@@ -48,34 +46,6 @@ class TestTrackChanges(IntegrationTestCase):
 		for s in (HOOK_SECRET_1, HOOK_SECRET_2):
 			self.assertNotIn(s, text)
 			self.assertNotIn(s, "\n".join(frappe.get_all("Version", pluck="data", limit=500) or []))
-
-	def test_client_secret_not_in_version(self):
-		frappe.set_user("Administrator")
-		doc = frappe.get_doc("Scheduler Integration Settings")
-		old = doc.get_password("zoho_client_secret", raise_exception=False)
-		old_dc = doc.zoho_dc
-		self.addCleanup(lambda: (self._restore(old, old_dc),))
-		doc.zoho_client_secret = CLIENT_SECRET_1
-		doc.save(ignore_permissions=True, ignore_version=False)
-		doc.reload()
-		doc.zoho_client_secret = CLIENT_SECRET_2
-		new_dc = "eu" if old_dc != "eu" else "com"
-		doc.zoho_dc = new_dc
-		doc.save(ignore_permissions=True, ignore_version=False)
-		frappe.db.commit()  # nosemgrep
-		text = version_text("Scheduler Integration Settings", "Scheduler Integration Settings")
-		all_text = "\n".join(frappe.get_all("Version", pluck="data", limit=500) or [])
-		self.assertIn("zoho_dc", text)  # versions are written, so the absence below means something
-		for s in (CLIENT_SECRET_1, CLIENT_SECRET_2):
-			self.assertNotIn(s, text)
-			self.assertNotIn(s, all_text)
-
-	def _restore(self, old, dc):
-		doc = frappe.get_doc("Scheduler Integration Settings")
-		doc.zoho_client_secret = old or ""
-		doc.zoho_dc = dc
-		doc.save(ignore_permissions=True, ignore_version=True)
-		frappe.db.commit()  # nosemgrep
 
 
 class TestDailyPurge(JobCase):

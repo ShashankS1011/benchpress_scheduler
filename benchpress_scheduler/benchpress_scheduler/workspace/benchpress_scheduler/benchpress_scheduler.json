@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\":\"hdr1\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Benchpress Scheduler</span>\",\"col\":12}},{\"id\":\"sc1\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Scheduler Job\",\"col\":3}},{\"id\":\"sc2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Booking\",\"col\":3}},{\"id\":\"sc3\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Settings\",\"col\":3}},{\"id\":\"sc4\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Integration Settings\",\"col\":3}},{\"id\":\"sc5\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Email Queue\",\"col\":3}},{\"id\":\"sp1\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"cb1\",\"type\":\"card\",\"data\":{\"card_name\":\"Operations\",\"col\":4}},{\"id\":\"cb2\",\"type\":\"card\",\"data\":{\"card_name\":\"Configuration\",\"col\":4}}]",
+ "content": "[{\"id\":\"hdr1\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Benchpress Scheduler</span>\",\"col\":12}},{\"id\":\"sc1\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Scheduler Job\",\"col\":3}},{\"id\":\"sc2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Booking\",\"col\":3}},{\"id\":\"sc3\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Settings\",\"col\":3}},{\"id\":\"sc5\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Email Queue\",\"col\":3}},{\"id\":\"sp1\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"cb1\",\"type\":\"card\",\"data\":{\"card_name\":\"Operations\",\"col\":4}},{\"id\":\"cb2\",\"type\":\"card\",\"data\":{\"card_name\":\"Configuration\",\"col\":4}}]",
  "custom_blocks": [],
  "docstatus": 0,
  "doctype": "Workspace",
@@ -17,12 +17,11 @@
   {"hidden": 0, "is_query_report": 0, "label": "Email Queue", "link_count": 0, "link_to": "Email Queue", "link_type": "DocType", "onboard": 0, "type": "Link"},
   {"hidden": 0, "is_query_report": 0, "label": "Configuration", "link_count": 0, "onboard": 0, "type": "Card Break"},
   {"hidden": 0, "is_query_report": 0, "label": "Settings", "link_count": 0, "link_to": "Scheduler Settings", "link_type": "DocType", "onboard": 0, "type": "Link"},
-  {"hidden": 0, "is_query_report": 0, "label": "Integration Settings", "link_count": 0, "link_to": "Scheduler Integration Settings", "link_type": "DocType", "onboard": 0, "type": "Link"},
   {"hidden": 0, "is_query_report": 0, "label": "Branding", "link_count": 0, "link_to": "Scheduler Branding", "link_type": "DocType", "onboard": 0, "type": "Link"},
   {"hidden": 0, "is_query_report": 0, "label": "Connections", "link_count": 0, "link_to": "Scheduler Connection", "link_type": "DocType", "onboard": 0, "type": "Link"},
   {"hidden": 0, "is_query_report": 0, "label": "Webhooks", "link_count": 0, "link_to": "Scheduler Webhook", "link_type": "DocType", "onboard": 0, "type": "Link"}
  ],
- "modified": "2026-12-04 12:00:00.000000",
+ "modified": "2026-12-13 12:00:00.000000",
  "module": "Benchpress Scheduler",
  "name": "Benchpress Scheduler",
  "number_cards": [],
@@ -36,7 +35,6 @@
   {"label": "Scheduler Job", "link_to": "Scheduler Job", "type": "DocType", "doc_view": "List", "color": "Grey"},
   {"label": "Booking", "link_to": "Scheduler Booking", "type": "DocType", "doc_view": "List", "color": "Grey"},
   {"label": "Settings", "link_to": "Scheduler Settings", "type": "DocType", "doc_view": "", "color": "Grey"},
-  {"label": "Integration Settings", "link_to": "Scheduler Integration Settings", "type": "DocType", "doc_view": "", "color": "Grey"},
   {"label": "Email Queue", "link_to": "Email Queue", "type": "DocType", "doc_view": "List", "color": "Grey"}
  ],
  "title": "Benchpress Scheduler"

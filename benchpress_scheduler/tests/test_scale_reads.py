@@ -401,29 +401,26 @@ class TestScaleReads(IntegrationTestCase):
 		self.assertLessEqual(len(log), 3)
 
 	def test_calendar_connections_load_in_one_go_and_choose_as_one_by_one(self):
-		"""Host A: Google with a refresh token. Host B: Google without one, Zoho with one, so Zoho. The manager: none."""
+		"""Host A: Google with a refresh token. Host B: Google without one, so none. The manager: none."""
 		world = self.world
 
 		def connection(user, provider, refresh_token=None):
 			doc = frappe.get_doc(
 				{"doctype": "Scheduler Connection", "provider": provider, "scope": "Host", "user": user, "status": "Active"}
 			)
-			if refresh_token and provider == "Google":
+			if refresh_token:
 				give_google_token(user)
 				self.addCleanup(frappe.db.delete, "Token Cache", {"user": user})
-			elif refresh_token:
-				doc.refresh_token = refresh_token
 			doc.flags.ignore_permissions = True
 			return doc.insert().name
 
 		google_a = connection(world.emails["host_a"], "Google", "FAKE-REFRESH-A")
 		connection(world.emails["host_b"], "Google")
-		zoho_b = connection(world.emails["host_b"], "Zoho", "FAKE-REFRESH-B")
 		hosts = [world.host_a.name, world.host_b.name, world.host_m.name]
 		with CountSql() as log:
 			batched = state.host_calendar_connections(hosts)
 		self.assertLessEqual(len(log), 3)
-		self.assertEqual({host: row["name"] for host, row in batched.items()}, {world.host_a.name: google_a, world.host_b.name: zoho_b})
+		self.assertEqual({host: row["name"] for host, row in batched.items()}, {world.host_a.name: google_a})
 		one_by_one = {host: row for host in hosts if (row := state.host_calendar_connection(host))}
 		self.assertEqual(batched, one_by_one)
 

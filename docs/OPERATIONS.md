@@ -9,7 +9,7 @@ Replace `your-site.example.com` with the site's name and `https://book.example.c
 
 | # | Check | How |
 |---|---|---|
-| 1 | **The public address is set (`host_name`).** Emails are written by background jobs, which have no browser request to take the address from. Without `host_name` every link in a confirmation, reminder or reschedule email starts with `http://<site name>` (plain http, and with the bench port `:8000` on a development bench), and the Google and Zoho redirect addresses are built the same wrong way. | `bench --site your-site.example.com set-config host_name https://book.example.com`. The Health panel (Integrations) shows the address in use and warns when `host_name` is missing. |
+| 1 | **The public address is set (`host_name`).** Emails are written by background jobs, which have no browser request to take the address from. Without `host_name` every link in a confirmation, reminder or reschedule email starts with `http://<site name>` (plain http, and with the bench port `:8000` on a development bench), and the Google redirect addresses are built the same wrong way. | `bench --site your-site.example.com set-config host_name https://book.example.com`. The Health panel (Integrations) shows the address in use and warns when `host_name` is missing. |
 | 2 | **Outgoing email works.** | In the app as a System Manager: Settings › Email. Pick the mail provider (it fills in the server, port and security), enter the address, sender name and password, press **Save and check** (the mail server must accept the sign-in or nothing is saved), then **Send test email**. Without it no confirmation or reminder is sent and the dashboard says "Email is not set up". |
 | 3 | **Background workers run under a process manager.** Mail, webhooks, calendar writes and reminders are background jobs on the `short` queue (2 minutes each at most); the scheduled tasks use Frappe's own queues. | `bench setup supervisor` (or systemd) and at least 2 workers: `background_workers: 2` in `common_site_config.json`. A job holds its worker while it waits for a slow provider. |
 | 4 | **The scheduler is on.** A new site starts with it off. | `bench --site your-site.example.com enable-scheduler`, and `scheduler_tick_interval: 60` in `common_site_config.json`. |
@@ -33,7 +33,7 @@ it: every booking is made in a fresh transaction after the host lock is taken, a
   `scheduler_enabled`, `scheduler_paused`, `mail_failed_7d`, `mail_waiting`, `calendars_to_reconnect`, `queued_jobs`,
   `failed_jobs_24h`, `host_name_set`, `link_base_url`.
 - **Activity log** (host app, Integrations, Activity log). One row per effect of a booking: each email, calendar
-  write, meeting link, CRM record and webhook. Statuses: Queued, Running, Sending (email handed to the mail server),
+  write, meeting link and webhook. Statuses: Queued, Running, Sending (email handed to the mail server),
   Sent, Skipped (with the reason, for example "not connected"), Retrying, Failed, Dead (gave up). An admin can retry
   a Failed, Dead or Skipped row. Finished rows (Sent, Skipped, Failed, Dead) are removed daily by Frappe's Log Settings
   clean-up after **Keep the activity log for** (Settings › Workspace, 7 days by default; saving it there sets the
@@ -44,7 +44,7 @@ it: every booking is made in a fresh transaction after the host lock is taken, a
   "Scheduler job failed" and "Scheduler job runner failed" (a booking effect), "Scheduler: sweep failed",
   "Scheduler: 5-minute task step ... failed", "Scheduler: removing expired hand-off tokens failed" (the scheduled tasks), "Scheduler: a booking
   could not be expired or completed", "Scheduler: reminder failed", "Scheduler: external busy lookup failed" (a
-  calendar provider did not answer), "Google OAuth callback failed", "Zoho OAuth callback failed", and "Guest API
+  calendar provider did not answer), "Google OAuth callback failed", and "Guest API
   failure" (an unexpected error on a public call; the guest saw a plain message). With developer mode off, Frappe
   logs only server errors, not every "not found".
 - **The bench.** `bench doctor` shows the workers and the queue lengths; `logs/worker.error.log` and
@@ -55,7 +55,7 @@ it: every booking is made in a fresh transaction after the host lock is taken, a
 - `bench --site your-site.example.com backup --with-files` writes the database and the uploaded files (logos,
   photos). Every booking, connection and log row is in the database.
 - **Keep the site config with the backup.** `sites/your-site.example.com/site_config.json` holds
-  `encryption_key`, which Frappe uses for every Password field: the Google and Zoho client secrets and tokens,
+  `encryption_key`, which Frappe uses for every Password field: the Google client secret and tokens,
   webhook secrets, the Turnstile secret, the email account password. A database restored without that key cannot
   read any of them, and every connection has to be made again. `bench backup` writes a copy next to the database
   file (`...-site_config_backup.json`): move it off the server together with the backup, and guard it like a
@@ -140,7 +140,7 @@ stay, without those roles. Take a backup first if you may want the data back.
   `admin.get_health`). A scheduler that is on but held (`pause_scheduler`, or `maintenance_mode`, which `bench
   migrate` sets for its run) does no work either: both then say "Background jobs are paused" (`scheduler_paused:
   true`).
-- **A host's calendar connection breaks.** When Google or Zoho stops accepting a host's connection (the host changed
+- **A host's calendar connection breaks.** When Google stops accepting a host's connection (the host changed
   their password or removed access, an admin policy, a long idle time, or new client keys), the app cannot read that
   host's busy times or add new bookings to their calendar. **Decision: booking links stay open.** Slots are then
   worked out from the host's weekly hours and their bookings in the app only, so an invitee may pick a time when the

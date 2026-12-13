@@ -6,7 +6,7 @@ import { __ } from '@/i18n'
 import swatchData from '../../../../../benchpress_scheduler/design/swatches.json'
 
 export type Kind = 'One-on-one' | 'Group' | 'Collective' | 'Round robin'
-export type LocationType = 'Jitsi' | 'Custom link' | 'Phone' | 'In person' | 'Google Meet' | 'Zoho Meeting'
+export type LocationType = 'Jitsi' | 'Custom link' | 'Phone' | 'In person' | 'Google Meet'
 export type QuestionType = 'short text' | 'long text' | 'email' | 'phone' | 'dropdown' | 'radio' | 'checkboxes' | 'checkbox'
 export type TabKey = 'details' | 'limits' | 'location' | 'questions' | 'team' | 'share'
 
@@ -300,7 +300,7 @@ export function toPayload(f: EventTypeForm): Record<string, any> {
 }
 
 export const needsValue = (t: LocationType) => t === 'Custom link' || t === 'Phone' || t === 'In person'
-export const isProviderLocation = (t: LocationType) => t === 'Google Meet' || t === 'Zoho Meeting'
+export const isProviderLocation = (t: LocationType) => t === 'Google Meet'
 export const cleanOptions = (text: string) => text.split('\n').map((s) => s.trim()).filter(Boolean)
 
 /** Which tab holds a field (for the error dot on a tab). */

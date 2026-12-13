@@ -4,7 +4,7 @@
   its own warning and is re-sent once mail is set up);
 * mail waiting: mail handed to the Email Queue more than an hour ago and still not sent (a stopped scheduler, a slow
   or refusing mail server);
-* calendars to reconnect: hosts whose Google or Zoho calendar connection is no longer accepted;
+* calendars to reconnect: hosts whose Google Calendar connection is no longer accepted;
 * the Frappe scheduler: off (switched off) or paused (``pause_scheduler`` or maintenance mode, as during an update)
   means no reminders, no expiry of requests, no Completed, no recovery of lost jobs;
 * scheduled jobs not running: switched on and not paused, but the every-minute sweep is due and has not run for a
@@ -111,7 +111,7 @@ def calendars_to_reconnect(host: str | None = None) -> list[dict]:
 	With ``host``, that host only."""
 	from benchpress_scheduler.integrations import state
 
-	filters = {"provider": ("in", ["Google", "Zoho"]), "scope": "Host", "status": ("in", list(BROKEN))}
+	filters = {"provider": "Google", "scope": "Host", "status": ("in", list(BROKEN))}
 	users = {c.user: c.provider for c in frappe.get_all("Scheduler Connection", filters=filters, fields=["user", "provider"])}
 	if not users:
 		return []
@@ -120,7 +120,7 @@ def calendars_to_reconnect(host: str | None = None) -> list[dict]:
 		host_filters["name"] = host
 	out = []
 	for h in frappe.get_all("Scheduler Host", filters=host_filters, fields=["name", "display_name"], order_by="display_name asc"):
-		conn = state.host_calendar_connection(h.name)  # Google first, then Zoho: the one the jobs and busy time use
+		conn = state.host_calendar_connection(h.name)  # the one the jobs and busy time use
 		if conn and conn.get("status") in BROKEN:
 			out.append({"host": h.name, "display_name": h.display_name or "", "provider": conn["provider"]})
 	return out

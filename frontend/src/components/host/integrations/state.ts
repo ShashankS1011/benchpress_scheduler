@@ -16,35 +16,25 @@ export interface Card {
   verified_at: string | null
   reason: string
   redirect_uris: string[]
-  dc: string
   notes: string
   /** Workspace cards only: the saved client ID (a public identifier, never the secret). */
   client_id?: string
   /** Optional: 'host' for a personal connection, 'workspace' (default for an admin) for the shared one. */
   scope?: string
-  /** Host cards of Google / Zoho Calendar: the calendars the connection knows. */
+  /** Host cards of Google Calendar: the calendars the connection knows. */
   calendars?: CardCalendar[]
 }
-export interface CrmSettings {
-  crm_record_type: string
-  crm_lead_source: string
-  crm_trigger_workflows: number | boolean
-  crm_cancel_action: string
-}
-export const CRM_DEFAULTS: CrmSettings = { crm_record_type: 'Lead', crm_lead_source: 'Benchpress Scheduler', crm_trigger_workflows: 0, crm_cancel_action: 'Mark cancelled' }
-
 export interface MailState {
   state: string
   line: string
   address?: string
 }
 
-export const PROVIDER_NAME: Record<string, string> = { google: 'Google', zoho: 'Zoho', jitsi: 'Jitsi', webhooks: 'Webhooks' }
+export const PROVIDER_NAME: Record<string, string> = { google: 'Google', jitsi: 'Jitsi', webhooks: 'Webhooks' }
 export const PART_LABEL: Record<string, string> = {
   calendar: 'Calendar',
   meet: 'Meet',
   mail: 'Gmail',
-  crm: 'CRM',
   meeting: 'Meeting',
   webhooks: 'Webhooks',
 }
@@ -107,7 +97,7 @@ export function lineOf(card: Card, isAdmin: boolean): string {
   }
 }
 
-/** The workspace Google / Zoho card as a Scheduler Admin (the client's admin, not a System Manager) sees it: the
+/** The workspace Google card as a Scheduler Admin (the client's admin, not a System Manager) sees it: the
  * keys are entered by a System Manager, so a missing key reads "Not configured" with the note of ux spec 44 section
  * 3.6 (and "Copy request" on the card); once the keys are in, Not connected or Connected. Never the keys themselves.
  * Benchpress staff (System Manager) see badgeOf and lineOf with the key dialog. */
@@ -118,29 +108,22 @@ export function plainBadge(card: Card): { label: string; tone: Tone } {
 export const ONBOARDING_LINE = 'Benchpress connects this with you during onboarding.'
 export function plainLine(card: Card): string {
   if (card.state === 'not_configured') return __(ADMIN_KEYS_NOTE)
-  if (card.state === 'not_connected')
-    return card.provider === 'google' ? __('Each host connects their own Google account on this page.') : connectLine(card)
+  if (card.state === 'not_connected') return __('Each host connects their own Google account on this page.')
   return lineOf(card, false)
 }
 
 // Admin first (ux spec 44 sections 3.5 and 3.6; plan 40 D-06, D-30). No sentence here names a person: "who" is a role.
-/** The Google or Zoho card of a Scheduler Admin who is not a System Manager, keys missing. */
+/** The Google card of a Scheduler Admin who is not a System Manager, keys missing. */
 export const ADMIN_KEYS_NOTE = 'A System Manager adds these keys (Benchpress support on a hosted site). Until then hosts see Not configured.'
 /** The key dialog's description. */
 export const KEYS_DIALOG_NOTE = 'A System Manager enters these keys once for the whole workspace. Hosts then connect their own calendars.'
 /** What "Copy request" puts on the clipboard (the step 2 message of ux spec 44 section 3.2); {0} is the site address. */
 export const KEYS_REQUEST =
-  'Our Benchpress Scheduler workspace at {0} needs Google or Zoho keys so hosts can connect their calendars. Add the client ID and secret on the Integrations page of Benchpress Scheduler. That page lists the redirect addresses to register with the provider.'
+  'Our Benchpress Scheduler workspace at {0} needs Google keys so hosts can connect their calendars. Add the client ID and secret on the Integrations page of Benchpress Scheduler. That page lists the redirect addresses to register with the provider.'
 
-/** A host's Google or Zoho card while the keys are missing: the three lines of ux spec 44 section 3.5. */
-export function waitingLines(provider: string): { label: string; line: string; ask: string } {
+/** A host's Google card while the keys are missing: the three lines of ux spec 44 section 3.5. */
+export function waitingLines(): { label: string; line: string; ask: string } {
   const label = __('Waiting for your admin')
-  if (provider === 'zoho')
-    return {
-      label,
-      line: __('Waiting for a Scheduler admin in your workspace to add the Zoho keys.'),
-      ask: __('What to ask for: the Zoho keys, so you can connect your Zoho calendar.'),
-    }
   return {
     label,
     line: __('Waiting for a Scheduler admin in your workspace to add the Google keys.'),
@@ -153,12 +136,6 @@ export function connectLine(card: Card): string {
   return __("You sign in on {0}'s page, then come back here.", [PROVIDER_NAME[card.provider] || card.provider])
 }
 
-export const ZOHO_NOTE = 'Not yet tested with a real Zoho account. Outside .com, the Calendar and Meeting addresses are also unconfirmed.'
-export const ZOHO_DCS = [
-  { value: 'com', label: '.com (United States)' },
-  { value: 'in', label: '.in (India)' },
-  { value: 'eu', label: '.eu (Europe)' },
-]
 export const WEBHOOK_EVENTS = [
   { value: 'booking.created', label: 'Booking created' },
   { value: 'booking.rescheduled', label: 'Booking rescheduled' },

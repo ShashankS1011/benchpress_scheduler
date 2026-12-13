@@ -84,7 +84,7 @@ const HISTORY: Record<string, string> = {
 }
 const historyText = (action: string) => HISTORY[action] || keyText(action || '')
 
-// Integration rows: one clean name per job ("Email to the invitee", "Email to the host", "Google Calendar", "Zoho CRM",
+// Integration rows: one clean name per job ("Email to the invitee", "Email to the host", "Google Calendar",
 // "Webhook") and the status word as the Activity log prints it. An email is named by who it is for, from the
 // `audience` host.get_booking adds to mail rows (48-ceo-review M5; 41-api-changes.md T-50); the same words as the
 // Activity log (JobLogTable).
@@ -96,9 +96,7 @@ function integrationName(i: { kind?: string; provider?: string; audience?: strin
     case 'calendar':
       return p ? __('{0} Calendar', [p]) : __('Calendar')
     case 'meeting':
-      return p === 'Google' ? __('Google Meet') : p === 'Zoho' ? __('Zoho Meeting') : p ? __('{0} meeting', [p]) : __('Video meeting')
-    case 'crm':
-      return p ? __('{0} CRM', [p]) : __('CRM')
+      return p === 'Google' ? __('Google Meet') : p ? __('{0} meeting', [p]) : __('Video meeting')
     case 'webhook':
       return __('Webhook')
     default:

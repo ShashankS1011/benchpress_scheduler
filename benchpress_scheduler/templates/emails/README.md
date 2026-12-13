@@ -94,7 +94,7 @@ template.
 | `when_text` | booking kinds | Start to end in the recipient's zone, one line. |
 | `day_text`, `time_text`, `start_text` | booking kinds | The well's day line, time line with the zone, start time. A meeting across midnight: `day_text` is `when_text`, `time_text` is empty. |
 | `where_text` | booking kinds | The place in words ("Jitsi video", the address, "Google Meet"). |
-| `link_to_follow` | booking kinds | A Google Meet or Zoho Meeting link is not made yet. |
+| `link_to_follow` | booking kinds | A Google Meet link is not made yet. |
 | `host_names`, `short_date`, `pending`, `ics_attached` | booking kinds | As before; `short_date` is for subjects only. |
 | `manage_token_url` | invitee | `https://<site>/book/r#<token>`; missing means no manage sentence. |
 | `invitee_first_name` | invitee | Kept for older callers. |
@@ -102,7 +102,7 @@ template.
 | `old_when_text` | rescheduled | The "Was:" line, struck through. |
 | `reason`, `who_cancelled`, `book_again_url` | cancelled | Reason row; host people line; invitee button when the event type is still open. |
 | `relative`, `short_time` | reminder | "tomorrow", "in about 3 hours". |
-| `host_name`, `provider`, `integrations_url` | calendar_reconnect | The host's name, Google or Zoho, the Integrations page. |
+| `host_name`, `provider`, `integrations_url` | calendar_reconnect | The host's name, the provider (Google), the Integrations page. |
 
 ## How to add a kind
 

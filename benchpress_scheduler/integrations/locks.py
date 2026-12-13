@@ -1,6 +1,6 @@
 """One writer per booking and provider (R-04, R-13).
 
-A provider job that creates something outside (a calendar event, a CRM record) must not run twice at the same time
+A provider job that creates something outside (a calendar event, a meeting) must not run twice at the same time
 for one booking: two workers would both see "no event yet" and both create one, and the first is orphaned.
 
 ``booking_lock(booking, scope)`` takes a Redis lock (``frappe.cache.lock``, the frappe/crm booking pattern) for the

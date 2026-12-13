@@ -1,20 +1,14 @@
 <script setup lang="ts">
-// Setup links on the Google and Zoho key forms (PR #3; Benchpress staff only, like the form itself): the provider
-// console pages where the OAuth client is made, and the setup guide in this repository (docs/INTEGRATIONS.md,
-// sections 2 and 3). The Zoho console follows the data centre chosen in the form. Each is a UiLink that opens in a
-// new tab and says so to screen readers.
+// Setup links on the Google key form (PR #3; Benchpress staff only, like the form itself): the Google Cloud console
+// pages where the OAuth client is made, and the setup guide in this repository (docs/INTEGRATIONS.md, section 2).
+// Each is a UiLink that opens in a new tab and says so to screen readers.
 import { computed } from 'vue'
 import { __ } from '@/i18n'
 import { UiLink } from '@/components/ui'
 
-const props = defineProps<{ provider: string; dc?: string }>()
+const props = defineProps<{ provider: string }>()
 
-const GUIDE = 'https://github.com/Venkateshvenki404224/benchpress_scheduler/blob/main/docs/INTEGRATIONS.md'
-const ZOHO_CONSOLE: Record<string, string> = {
-  com: 'https://api-console.zoho.com',
-  in: 'https://api-console.zoho.in',
-  eu: 'https://api-console.zoho.eu',
-}
+const GUIDE = 'https://github.com/Venkateshvenki404224/benchpress_scheduler/blob/develop/docs/INTEGRATIONS.md'
 
 const links = computed(() =>
   props.provider === 'google'
@@ -24,10 +18,7 @@ const links = computed(() =>
         { key: 'google-credentials', label: __('Create the OAuth client'), href: 'https://console.cloud.google.com/apis/credentials' },
         { key: 'guide', label: __('Setup guide'), href: GUIDE + '#2-google-client' },
       ]
-    : [
-        { key: 'zoho-console', label: __('Open Zoho API Console'), href: ZOHO_CONSOLE[props.dc || 'com'] || ZOHO_CONSOLE.com },
-        { key: 'guide', label: __('Setup guide'), href: GUIDE + '#3-zoho-client' },
-      ],
+    : [],
 )
 </script>
 

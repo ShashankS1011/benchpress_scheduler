@@ -19,27 +19,18 @@ OLD_TO_NEW = {
 	"invitee has no valid email address": "The invitee's email address is not valid.",
 	"waiting for the email server": "Waiting for the email server.",
 	"sent": "The email server took this email.",
-	"Zoho not connected": "Zoho is not connected.",
 	"host has no calendar connected": "The host has no calendar connected.",
 	"host has no Google account connected": "The host has no Google account connected.",
-	"host has no Zoho account connected": "The host has no Zoho account connected.",
 	"host has no Google Meet account connected": "The host has no Google Meet account connected.",
-	"host has no Zoho Meeting account connected": "The host has no Zoho Meeting account connected.",
 	"host has no meeting account connected": "The host has no meeting account connected.",
 	"the host is not on this booking": "The host is not on this booking.",
 	"nothing was sent to Google for this booking": "Nothing was sent to Google for this booking.",
-	"nothing was sent to Zoho for this booking": "Nothing was sent to Zoho for this booking.",
-	"nothing was sent to Zoho Calendar for this booking": "Nothing was sent to Zoho Calendar for this booking.",
 	"this event carries the Meet link of a group session that still has seats": "This event carries the Meet link of a group session that still has seats.",
 	"already in Google Calendar": "Already in Google Calendar.",
-	"already in Zoho": "Already in Zoho.",
-	"already in Zoho Calendar": "Already in Zoho Calendar.",
 	"a Google Meet link ends with its calendar event": "A Google Meet link ends with its calendar event.",
 	"Meet link not ready after 60 s; it will be added later": "The Meet link was not ready after 60 s. It will be added later.",
 	"no Google event to read": "There is no Google event to read.",
 	"Google never produced a Meet link": "Google never made a Meet link.",
-	"CRM setting: do nothing on cancel": "The CRM setting says to do nothing on cancel.",
-	"no Zoho meeting was made for this booking": "No Zoho meeting was made for this booking.",
 	"the group session still has seats": "The group session still has seats.",
 	"the booking already has a video link": "The booking already has a video link.",
 	"subscription no longer exists": "The subscription no longer exists.",
@@ -67,7 +58,7 @@ def execute():
 	for old, names in names_by_reason.items():
 		for batch in create_batch(names, NAMES_PER_UPDATE):
 			frappe.qb.update(J).set(J.reason, renames[old]).where(J.name.isin(batch)).run()
-	for prefix in ("nothing to send to Google for '", "nothing to send to Zoho for '", "nothing to send to Zoho Calendar for '"):
+	for prefix in ("nothing to send to Google for '",):
 		rows = frappe.qb.from_(J).select(J.name, J.reason).where(J.reason.like(prefix + "%")).run(as_dict=True)
 		for r in rows:
 			if r.reason.startswith(prefix) and r.reason.endswith("'"):

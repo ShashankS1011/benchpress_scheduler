@@ -43,6 +43,14 @@ Check: `node qa/tools/kept_lost.mjs --reasons app/.hallmark/kept-reasons.md` lis
 - `copy-embed` (components/host/eventtype/ShareTab.vue): successor `'copy-' + b.id` (ShareTab.vue line 82) with b.id = embed: the three snippet blocks are one loop now; the rendered id is still `copy-embed`.
 - `copy-floating` (components/host/eventtype/ShareTab.vue): successor `'copy-' + b.id` with b.id = floating (ShareTab.vue line 82); rendered id unchanged.
 - `copy-popup` (components/host/eventtype/ShareTab.vue): successor `'copy-' + b.id` with b.id = popup (ShareTab.vue line 82); rendered id unchanged.
+- `crm-cancel` (components/host/integrations/CrmSettings.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
+- `crm-error` (components/host/integrations/CrmSettings.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
+- `crm-lead-source` (components/host/integrations/CrmSettings.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
+- `crm-mode` (components/host/integrations/CrmSettings.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
+- `crm-save` (components/host/integrations/CrmSettings.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
+- `crm-settings-note` (components/host/integrations/CrmSettings.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
+- `crm-settings` (components/host/integrations/CrmSettings.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
+- `crm-workflows` (components/host/integrations/CrmSettings.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
 - `decline-confirm` (pages/host/Dashboard.vue): successor `confirm-testid="decline-confirm"` (pages/host/Dashboard.vue line 512): set through a wrapper prop or a loop; the rendered id is unchanged.
 - `decline-yes` (pages/host/Bookings.vue): successor `confirm-testid="decline-yes"` (pages/host/Bookings.vue line 367): set through a wrapper prop or a loop; the rendered id is unchanged.
 - `delete-confirm` (pages/host/EventTypes.vue): successor `confirm-testid="delete-confirm"` (pages/host/EventTypes.vue line 324): set through a wrapper prop or a loop; the rendered id is unchanged.
@@ -74,7 +82,6 @@ Check: `node qa/tools/kept_lost.mjs --reasons app/.hallmark/kept-reasons.md` lis
 - `vf-pulse` (components/ui/UiInput.vue): not a product hook: an example in the old UiInput.vue usage comment (`data-testid="vf-pulse"`), not rendered anywhere. The comment was rewritten.
 - `webhook-delete-confirm` (components/host/integrations/WebhooksPanel.vue): successor `confirm-testid="webhook-delete-confirm"` (components/host/integrations/WebhooksPanel.vue line 199): set through a wrapper prop or a loop; the rendered id is unchanged.
 - `webhook-url-error` (components/host/integrations/WebhookDialog.vue): successor `data-testid="webhook-url"` on the UiInput; UiInput passes it to its UiField, which names the error line `<testid>-error`, so the rendered id is `webhook-url-error`, unchanged (T56-10, sdev fix round 1: seen in the browser as demo.admin, "Error: Enter a full address that starts with https://...", tied to `webhook-url` by aria-describedby).
-- `zoho-note` (pages/host/Integrations.vue): successor `:data-testid="card?.provider === 'zoho' ? 'zoho-note' : 'keys-note'"` (components/host/integrations/KeysDialog.vue line 32): set through a wrapper prop or a loop; the rendered id is unchanged.
 
 ## Handlers
 
@@ -153,6 +160,7 @@ Check: `node qa/tools/kept_lost.mjs --reasons app/.hallmark/kept-reasons.md` lis
 - `@mouseleave="hover = null"` (components/host/reports/BookingsChart.vue): successor `@mouseleave="hover = focused"` (BookingsChart.vue line 213): leaving with the mouse goes back to the bar that has focus.
 - `@remove="((deleteError = ''), (deleting = r))"` (pages/host/EventTypes.vue): successor `@remove="askDelete(r)"` (EventTypes.vue line 294, function at line 163 does the same two steps).
 - `@retry="dash.reload()"` (pages/host/Dashboard.vue): successor `retry()` (Dashboard.vue lines 84-87: `dash.reload()` and a fresh setup state) on the failed-state Retry.
+- `@saved="(s: CrmSettingsData) => data && (data.crm_settings = s)"` (pages/host/Integrations.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
 - `@submit.prevent="invite"` (pages/host/People.vue): successor `@submit="invite"` in the same file: the same action, now on the Reka wrapper's own event (`@confirm`, `@update:open`, `@update:model-value`, `@select`, `@submit`).
 - `@submit.prevent="onSubmit"` (components/guest/BookingForm.vue): successor `@submit="onSubmit"` in the same file: the same action, now on the Reka wrapper's own event (`@confirm`, `@update:open`, `@update:model-value`, `@select`, `@submit`).
 - `@submit.prevent="save"` (components/host/integrations/ClientForm.vue): successor `@submit="save"` in the same file: the same action, now on the Reka wrapper's own event (`@confirm`, `@update:open`, `@update:model-value`, `@select`, `@submit`).
@@ -160,6 +168,7 @@ Check: `node qa/tools/kept_lost.mjs --reasons app/.hallmark/kept-reasons.md` lis
 - `@update:model-value="(v) => set('time_format', String(v) as Form['time_format'])"` (pages/host/Workspace.vue): successor `@update:model-value="(v: string) => set('time_format', v as Form['time_format'])"` in the same file: the same action, now on the Reka wrapper's own event (`@confirm`, `@update:open`, `@update:model-value`, `@select`, `@submit`).
 - `@update:model-value="(v) => v && set(c.key, v)"` (components/host/BrandForm.vue): successor `@update:model-value="setColour"` (BrandForm.vue line 234): one brand colour field (UiColorField).
 - `@update:model-value="(v: boolean | 'indeterminate') => toggle(q.key, o, v)"` (components/guest/BookingForm.vue): successor `@update:model-value="(v: boolean | 'indeterminate') => (toggle(q.key, o, v), touch('q:' + q.key))"` in the same file: the same action, now on the Reka wrapper's own event (`@confirm`, `@update:open`, `@update:model-value`, `@select`, `@submit`).
+- `@update:model-value="(v: boolean) => (form.crm_trigger_workflows = v ? 1 : 0)"` (components/host/integrations/CrmSettings.vue): dropped with the feature: the CRM settings dialog was removed with the CRM integration (owner, 13 Dec 2026).
 - `@update:model-value="(v: string) => (h.weight = v === '' ? NaN : Number(v))"` (components/host/eventtype/TeamTab.vue): dropped with the feature: weight was removed (owner decision D-2).
 - `@update:model-value="(v: string) => setInt('per_email_active_cap', v)"` (components/host/eventtype/LimitsTab.vue): successor `@update:model-value="(v: number | null) => (form.per_email_active_cap = kept(v))"` (LimitsTab.vue line 137): UiNumberField gives a number.
 - `@update:model-value="(v: string) => setInt('seats', v)"` (components/host/eventtype/LimitsTab.vue): successor `(v: number | null) => (form.seats = kept(v))` (LimitsTab.vue line 152).

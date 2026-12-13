@@ -12,7 +12,7 @@ const post = vi.fn()
 let rejectWith: unknown = null
 vi.mock('@/api', () => ({ api: { get: vi.fn(), post: (...a: any[]) => (rejectWith ? Promise.reject(rejectWith) : post(...a)) }, ApiError: class extends Error {} }))
 
-const card = (o: Partial<Card> = {}): Card => ({ provider: 'google', parts: ['calendar', 'meet', 'mail'], state: 'not_configured', account_label: '', verified_at: null, reason: '', redirect_uris: [], dc: '', notes: '', ...o })
+const card = (o: Partial<Card> = {}): Card => ({ provider: 'google', parts: ['calendar', 'meet', 'mail'], state: 'not_configured', account_label: '', verified_at: null, reason: '', redirect_uris: [], notes: '', ...o })
 
 describe('state words', () => {
   it('prints Connected only for state connected', () => {
@@ -35,16 +35,16 @@ describe('components', () => {
     expect(w.get('[data-testid=card-badge]').text()).toBe('Not configured')
     expect(w.text()).not.toContain('Connected')
   })
-  it('client form is write-only and sends dc for Zoho', async () => {
-    post.mockResolvedValue(card({ provider: 'zoho', state: 'not_connected' }))
-    const w = mount(ClientForm, { props: { card: card({ provider: 'zoho', dc: 'in', state: 'not_connected' }) }, attachTo: document.body })
+  it('client form is write-only and saves the Google client', async () => {
+    post.mockResolvedValue(card({ state: 'not_connected' }))
+    const w = mount(ClientForm, { props: { card: card({ state: 'not_connected' }) }, attachTo: document.body })
     expect((w.get('[data-testid=client-secret]').element as HTMLInputElement).value).toBe('')
     expect(w.get('[data-testid=client-secret]').attributes('type')).toBe('password')
     await w.get('[data-testid=client-id]').setValue('FAKE-ID')
     await w.get('[data-testid=client-secret]').setValue('FAKE-SECRET')
     await w.get('form').trigger('submit')
     await flushPromises()
-    expect(post).toHaveBeenCalledWith('integrations.save_zoho_client', { client_id: 'FAKE-ID', client_secret: 'FAKE-SECRET', dc: 'in' })
+    expect(post).toHaveBeenCalledWith('integrations.save_google_client', { client_id: 'FAKE-ID', client_secret: 'FAKE-SECRET' })
     expect((w.get('[data-testid=client-secret]').element as HTMLInputElement).value).toBe('')
     w.unmount()
   })
@@ -66,36 +66,6 @@ describe('components', () => {
   })
 })
 
-describe('Zoho CRM settings panel', () => {
-  beforeEach(() => post.mockReset())
-  it('shows the three modes, a note when Zoho is not linked, and saves through save_crm_settings', async () => {
-    const { default: CrmSettings } = await import('../CrmSettings.vue')
-    post.mockResolvedValue({ crm_record_type: 'Contact and Account', crm_lead_source: 'Web', crm_trigger_workflows: 0, crm_cancel_action: 'Mark cancelled' })
-    const w = mount(CrmSettings, { props: { settings: { crm_record_type: 'Lead', crm_lead_source: 'Web', crm_trigger_workflows: 0, crm_cancel_action: 'Mark cancelled' }, linked: false }, attachTo: document.body })
-    expect(w.get('[data-testid=crm-settings-note]').text()).toMatch(/once you link Zoho/)
-    expect(w.text()).toContain('Contact and Account')
-    expect(w.text()).toContain('We find or create the company')
-    expect(w.findAll('[role=radio]').length).toBe(3)
-    await w.findAll('[role=radio]')[2].trigger('click')
-    await w.get('form').trigger('submit')
-    await flushPromises()
-    expect(post).toHaveBeenCalledWith('integrations.save_crm_settings', { settings: { crm_record_type: 'Contact and Account', crm_lead_source: 'Web', crm_trigger_workflows: 0, crm_cancel_action: 'Mark cancelled' } })
-    expect(w.emitted('saved')).toBeTruthy()
-    w.unmount()
-  })
-  it('hides the note when linked and shows a server field error', async () => {
-    const { default: CrmSettings } = await import('../CrmSettings.vue')
-    rejectWith = Object.assign(new Error('Enter a lead source of up to 80 characters.'), { data: { fields: ['crm_lead_source'] } })
-    const w = mount(CrmSettings, { props: { settings: null, linked: true }, attachTo: document.body })
-    expect(w.find('[data-testid=crm-settings-note]').exists()).toBe(false)
-    await w.get('form').trigger('submit')
-    await flushPromises()
-    expect(w.text()).toContain('Enter a lead source of up to 80 characters.')
-    rejectWith = null
-    w.unmount()
-  })
-})
-
 // T-52 (47 host 3, 48 M7, M8, M16): the review's words, checked on the components.
 describe('review fixes', () => {
   it('the Activity log names the service and the event, hides queue ids and an empty Action column', async () => {
@@ -103,7 +73,7 @@ describe('review fixes', () => {
     const row = (o: Record<string, unknown>) => ({ name: 'J' + Math.random(), kind: 'mail', provider: '', action: 'created', booking_uid: 'bk_1', status: 'Sent', reason: '', attempts: 1, response_code: 0, response_excerpt: '', modified: '2026-12-11 10:00:00', ...o })
     const rows = [
       row({ kind: 'calendar', status: 'Skipped', reason: 'host has no calendar connected' }),
-      row({ kind: 'crm', provider: 'Zoho', status: 'Skipped', reason: 'Zoho not connected' }),
+      row({ kind: 'calendar', provider: 'Google', status: 'Sent', reason: 'Already in Google Calendar.' }),
       row({ kind: 'webhook', provider: 'webhook', response_code: 200, response_excerpt: 'ok' }),
       row({ kind: 'mail', status: 'Sending', reason: 'waiting for the email server', response_excerpt: 'Email Queue 9igmtlhfhn', audience: 'host' }),
       row({ kind: 'meeting', provider: 'google', response_code: 200, response_excerpt: 'Meet link ready' }),
@@ -112,7 +82,7 @@ describe('review fixes', () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] })
     const w = mount(JobLogTable, { props: { rows, busy: null }, attachTo: document.body, global: { plugins: [router] } })
     const providers = w.findAll('[data-testid=job-provider]').map((x) => x.text())
-    expect(providers).toEqual(['Calendar', 'Zoho CRM', 'Webhook', 'Email to the host', 'Google Meet'])
+    expect(providers).toEqual(['Calendar', 'Google Calendar', 'Webhook', 'Email to the host', 'Google Meet'])
     expect(w.findAll('[data-testid=job-event]').map((x) => x.text())).toContain('Booking created')
     const text = w.text()
     expect(text).not.toMatch(/Email Queue|mail, created|webhook, created|Status 200/)
@@ -126,19 +96,9 @@ describe('review fixes', () => {
     w.unmount()
   })
   it('the card badge sits in the header row beside the name', () => {
-    const w = mount(IntegrationCard, { props: { card: card({ provider: 'zoho', parts: ['crm', 'calendar', 'meeting'] }), isAdmin: false } })
+    const w = mount(IntegrationCard, { props: { card: card({ parts: ['calendar', 'meet', 'mail'] }), isAdmin: false } })
     const h3 = w.get('h3')
     expect(h3.element.parentElement?.parentElement?.contains(w.get('[data-testid=card-badge]').element)).toBe(true)
-    w.unmount()
-  })
-  it('the Zoho CRM dialog footer has Cancel before Save, and Cancel asks to close', async () => {
-    const { default: CrmSettings } = await import('../CrmSettings.vue')
-    const w = mount(CrmSettings, { props: { settings: null, linked: true }, attachTo: document.body })
-    const buttons = w.findAll('button').map((b) => b.attributes('data-testid'))
-    expect(buttons.indexOf('crm-dialog-cancel')).toBeGreaterThan(-1)
-    expect(buttons.indexOf('crm-dialog-cancel')).toBeLessThan(buttons.indexOf('crm-save'))
-    await w.get('[data-testid=crm-dialog-cancel]').trigger('click')
-    expect(w.emitted('cancel')).toHaveLength(1)
     w.unmount()
   })
 })

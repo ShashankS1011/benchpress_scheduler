@@ -14,7 +14,7 @@ const SAMPLE = {
     ready: false,
     steps: [
       { key: 'email', done: true, required: true, by: 'system_manager', can_do: false, detail: { account: 'Demo outbox' } },
-      { key: 'integrations', done: false, required: false, by: 'system_manager', can_do: false, detail: { google: false, zoho: false } },
+      { key: 'integrations', done: false, required: false, by: 'system_manager', can_do: false, detail: { google: false } },
       { key: 'branding', done: false, required: true, by: 'scheduler_admin', can_do: true, detail: {} },
       { key: 'people', done: true, required: true, by: 'scheduler_admin', can_do: true, detail: { hosts: 4, invited: 0 } },
       { key: 'teams', done: true, required: false, by: 'scheduler_admin', can_do: true, detail: { teams: 1 } },

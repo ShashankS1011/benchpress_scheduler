@@ -328,7 +328,7 @@ class TestQaDemo(IntegrationTestCase):
 		with mock.patch.object(frappe, "enqueue") as enq:
 			self._run()
 		ours = [c for c in enq.call_args_list if "delete_dynamic_links" not in str(c)]
-		self.assertEqual(ours, [], "no mail, webhook or CRM job is enqueued by the load")
+		self.assertEqual(ours, [], "no mail or webhook job is enqueued by the load")
 		self.assertEqual(frappe.db.count("Scheduler Job"), 0)
 		self.assertFalse(frappe.flags.in_demo_load)
 		self.assertEqual(frappe.db.count("Email Queue Recipient", {"recipient": ("like", DEMO_LIKE)}), 0)
@@ -575,13 +575,12 @@ class TestQaDemo(IntegrationTestCase):
 
 	def test_a_failed_load_leaves_mail_settings_and_keys_as_they_were(self):
 		"""SEC-02: the config write and the key wipe must not survive a load that fails part way."""
-		from benchpress_scheduler.integrations import google, zoho_oauth
+		from benchpress_scheduler.integrations import google
 
 		self._run()
 		load._edit_site_config(drop_keys=D.SITE_CONFIG_KEYS)  # a site that is not muted yet
 		load._kill("Email Account", [D.OUTBOX_ACCOUNT])
 		google.save_client("FAKE-T38-CLIENT.apps.example.com", "FAKE-T38-GOOGLE-SECRET")
-		zoho_oauth.save_client("in", "1000.FAKET38", "FAKE-T38-ZOHO-SECRET")
 		frappe.db.commit()  # nosemgrep
 		with mock.patch.object(load, "_make_bookings", side_effect=RuntimeError("boom")), redirect_stdout(io.StringIO()):
 			with self.assertRaises(RuntimeError):
@@ -593,7 +592,6 @@ class TestQaDemo(IntegrationTestCase):
 			self.assertFalse(key in frappe.local.conf, key)
 		self.assertFalse(frappe.db.exists("Email Account", D.OUTBOX_ACCOUNT))
 		self.assertEqual(frappe.db.get_single_value("Google Settings", "client_id"), "FAKE-T38-CLIENT.apps.example.com")
-		self.assertEqual(frappe.db.get_single_value("Scheduler Integration Settings", "zoho_client_id"), "1000.FAKET38")
 		# a missing password refuses before anything changes
 		load._kill("User", [D.USERS["host3"][0]])
 		frappe.db.commit()  # nosemgrep

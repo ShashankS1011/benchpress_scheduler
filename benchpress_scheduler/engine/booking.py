@@ -313,7 +313,7 @@ def _location(ev) -> dict:
 		out.update(location_text=value, join_url=value if re.match(r"^https?://", value) and len(value) <= 500 else "")
 	elif kind in ("Phone", "In person"):
 		out.update(location_text=value)
-	elif kind in ("Google Meet", "Zoho Meeting"):
+	elif kind == "Google Meet":
 		out.update(conference_state="Pending")  # the meeting job fills join_url
 	return out
 
@@ -340,7 +340,7 @@ def session_siblings(session_key: str, exclude: str | None = None, for_update: b
 
 def _shared_location(loc: dict, siblings: list) -> dict:
 	"""A seat in a running group session reuses the session's video link (and its pending/ready state)."""
-	if loc.get("location_type") not in ("Jitsi", "Google Meet", "Zoho Meeting"):
+	if loc.get("location_type") not in ("Jitsi", "Google Meet"):
 		return loc
 	for sib in siblings:
 		if sib.join_url or sib.conference_state in ("Pending", "Ready"):
@@ -798,7 +798,7 @@ def _decide(name, new_status, reason, actor, now):
 
 
 def accept(name: str, actor: str = "host", *, now: datetime | None = None):
-	"""Pending to Confirmed. Plans the `created` jobs (calendar, CRM, meeting, webhook). The invitee's raw
+	"""Pending to Confirmed. Plans the `created` jobs (calendar, meeting, webhook). The invitee's raw
 	token is not available here, so the mail carries no manage link (the request mail already did)."""
 	return _decide(name, "Confirmed", "", actor, now)
 
@@ -966,7 +966,7 @@ def set_join_url(booking, url: str, state: str = "Ready") -> None:
 
 
 def set_external(booking, key: str, value) -> None:
-	"""Record an external id (for example the CRM record) in the booking's `external` JSON."""
+	"""Record an external id in the booking's `external` JSON."""
 	check_lock_held()
 	name = booking if isinstance(booking, str) else booking.name
 	row = frappe.db.get_value(BOOKING, name, "external", for_update=True)

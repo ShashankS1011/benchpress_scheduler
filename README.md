@@ -52,13 +52,13 @@ Your bookings, your brand and your customer data stay on your own site, next to 
     </td>
     <td valign="top">
       <h4>Meet anywhere</h4>
-      Google Meet, Zoho Meeting, Jitsi, your own video link, phone or in person.
+      Google Meet, Jitsi, your own video link, phone or in person.
     </td>
   </tr>
   <tr>
     <td valign="top">
-      <h4>Calendars and CRM</h4>
-      Google Calendar, Meet and Gmail; Zoho Calendar, Meeting and CRM, which keeps every customer as a lead, a contact, or a contact with an account. Signed webhooks for anything else.
+      <h4>Calendars and webhooks</h4>
+      Google Calendar, Meet and Gmail: busy times are blocked, bookings land in the host's calendar and mail can go from the host's own address. Signed webhooks for anything else.
     </td>
     <td valign="top">
       <h4>Reports</h4>
@@ -147,7 +147,7 @@ All screenshots show invented demo data, in the default dark theme.
 | **[User guide](https://github.com/Venkateshvenki404224/benchpress_scheduler/wiki)** | Step-by-step pages with annotated screenshots, for admins, hosts, team managers and customers |
 | **[Getting started](https://github.com/Venkateshvenki404224/benchpress_scheduler/wiki/Getting-started)** | Sign in, find your way around, and get ready in four steps |
 | [First week as the admin](https://github.com/Venkateshvenki404224/benchpress_scheduler/wiki/Your-first-week-as-the-workspace-admin) | The order to set a workspace up: brand, defaults, people, hours |
-| [Integrations](docs/INTEGRATIONS.md) | Google and Zoho setup, redirect addresses and scopes |
+| [Integrations](docs/INTEGRATIONS.md) | Google setup, redirect addresses and scopes |
 | [Assignment rules](docs/ASSIGNMENT-RULES.md) | Who gets a round robin meeting: Round Robin and Load Balancing, rules by meeting type, answer and day |
 | [Webhooks](docs/WEBHOOKS.md) · [Embedding](docs/EMBED.md) | Payloads, signatures, retries; the embed snippet |
 | [Running in production](docs/OPERATIONS.md) | The production checklist, monitoring, backups, upgrading, rate limits |
@@ -189,7 +189,7 @@ Once a System Manager has given the first admin the **Scheduler Admin** role (In
 | Step | Who | Required | What hosts see until it is done |
 | :-- | :-- | :-- | :-- |
 | 1. Outgoing email account | System Manager (Settings › Email: address, sender name, mail server and password; **Save and check** signs in to the server, then **Send test email**) | Yes | "Waiting for your admin": no confirmations, reminders or invitations are sent. People can still book, and the emails that wait go out once email works. |
-| 2. Google or Zoho keys | System Manager (Settings › Calendars and apps) | No | Google and Zoho show Not configured, so hosts cannot connect those calendars. Jitsi video links work without keys. |
+| 2. Google keys | System Manager (Settings › Calendars and apps) | No | Google shows Not configured, so hosts cannot connect their Google calendars. Jitsi video links work without keys. |
 | 3. Branding: name, logo, colour | Scheduler Admin (Settings › Branding) | Yes | Booking pages and emails show the default name, Benchpress Scheduler, and the default colour. |
 | 4. People: invite hosts | Scheduler Admin (Settings › People) | Yes | Nobody can be booked. Each person you invite gets an email to set a password. |
 | 5. Teams | Scheduler Admin (Teams) | No | Only one-on-one and group event types. Round robin and collective event types need a team. |
@@ -215,10 +215,9 @@ More detail: [Assignment rules](docs/ASSIGNMENT-RULES.md).
 | Jitsi, custom video link, phone, in person | no | ready |
 | Signed webhooks | no | ready, with retries and a delivery log |
 | Google Calendar, Meet, Gmail | your Google OAuth client | ready to connect |
-| Zoho Calendar, Meeting, CRM | your Zoho OAuth client | ready to connect |
 
 > [!NOTE]
-> The Google and Zoho integrations are built from the providers' API documentation and checked against their documented responses. They have not yet been run against a live Google or Zoho account. Benchpress makes the first connection together with each client. Details: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+> The Google integration is built from Google's API documentation and checked against its documented responses. Benchpress makes the first connection together with each client. Details: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Contributing
 

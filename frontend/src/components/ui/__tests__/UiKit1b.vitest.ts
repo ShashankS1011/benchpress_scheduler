@@ -216,7 +216,7 @@ describe('UiListbox', () => {
 describe('UiStepper', () => {
   const steps: UiStep[] = [
     { key: 'email', title: 'Outgoing email', state: 'done', testid: 'setup-step-email' },
-    { key: 'integrations', title: 'Google and Zoho keys', state: 'skipped', note: 'Optional', testid: 'setup-step-integrations' },
+    { key: 'integrations', title: 'Google keys', state: 'skipped', note: 'Optional', testid: 'setup-step-integrations' },
     { key: 'branding', title: 'Branding', state: 'current', description: 'Set your name, logo and colour.', testid: 'setup-step-branding', dataState: 'todo' },
     { key: 'people', title: 'People', state: 'waiting', stateLabel: 'Waiting for your admin', testid: 'setup-step-people' },
   ]

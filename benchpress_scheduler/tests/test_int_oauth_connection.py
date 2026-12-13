@@ -12,7 +12,7 @@ from unittest import mock
 import frappe
 import requests
 import responses
-from frappe.utils.password import get_decrypted_password
+from frappe.utils.password import set_encrypted_password
 from oauthlib.oauth2 import InvalidClientError, InvalidGrantError
 from oauthlib.oauth2.rfc6749.errors import CustomOAuth2Error
 
@@ -27,19 +27,24 @@ HOST2 = g.HOST_USER2
 
 
 def old_style_row(user, refresh_token="FAKE-REFRESH-OLD", expires_in_minutes=30, status="Active"):
-	"""A Google connection as it was stored before 1.1: the tokens on the row."""
+	"""A Google connection as it was stored before 1.1: the tokens on the row. The token fields have left the DocType,
+	so they are written the way the old fields stored them: the secrets in __Auth, the expiry in its kept column."""
 	doc = frappe.get_doc({"doctype": "Scheduler Connection", "provider": "Google", "scope": "Host", "user": user, "status": status})
-	doc.access_token = "FAKE-ACCESS-OLD"
-	if refresh_token:
-		doc.refresh_token = refresh_token
-	doc.expires_at_utc = utcnow() + timedelta(minutes=expires_in_minutes)
 	doc.append("calendars", {"calendar_id": "primary", "calendar_name": "Primary calendar", "check_conflicts": 1, "is_destination": 1})
 	doc.insert(ignore_permissions=True)
+	set_encrypted_password("Scheduler Connection", doc.name, "FAKE-ACCESS-OLD", "access_token")
+	if refresh_token:
+		set_encrypted_password("Scheduler Connection", doc.name, refresh_token, "refresh_token")
+	connection = frappe.qb.DocType("Scheduler Connection")
+	expires = utcnow() + timedelta(minutes=expires_in_minutes)
+	frappe.qb.update(connection).set(connection.expires_at_utc, expires).where(connection.name == doc.name).run()
 	return doc.name
 
 
 class TestTokensMoveToTokenCache(g.GoogleCase):
 	def setUp(self):
+		if not frappe.db.has_column("Scheduler Connection", "expires_at_utc"):
+			self.skipTest("This site was installed after the token fields left Scheduler Connection: nothing to move.")
 		super().setUp()
 		self.set_client()
 		frappe.delete_doc("Connected App", google.CALENDAR_APP_NAME, force=True, ignore_permissions=True)  # a site from before 1.1
@@ -56,7 +61,8 @@ class TestTokensMoveToTokenCache(g.GoogleCase):
 		self.assertEqual([s.scope for s in token_cache.scopes], list(google.SCOPES))
 		# nothing secret is left on the row, and the row keeps its calendars and status
 		self.assertEqual(frappe.db.count("__Auth", {"doctype": "Scheduler Connection", "name": name}), 0)
-		row = frappe.db.get_value("Scheduler Connection", name, ["status", "expires_at_utc"], as_dict=True)
+		connection = frappe.qb.DocType("Scheduler Connection")
+		row = frappe.qb.from_(connection).select(connection.status, connection.expires_at_utc).where(connection.name == name).run(as_dict=True)[0]
 		self.assertEqual((row.status, row.expires_at_utc), ("Active", None))
 		self.assertEqual(len(frappe.get_doc("Scheduler Connection", name).calendars), 1)
 		self.assertTrue(state.get_connection("Google", "Host", HOST)["has_refresh_token"])
@@ -88,15 +94,10 @@ class TestTokensMoveToTokenCache(g.GoogleCase):
 		self.assertEqual(frappe.db.count("__Auth", {"doctype": "Scheduler Connection", "name": ("in", names)}), 0)
 		self.assertFalse(frappe.db.exists("Connected App", google.CALENDAR_APP_NAME))
 
-	def test_zoho_rows_are_left_alone_and_a_second_run_changes_nothing(self):
-		zoho = frappe.get_doc({"doctype": "Scheduler Connection", "provider": "Zoho", "scope": "Workspace", "dc": "com"})
-		zoho.refresh_token = "FAKE-REFRESH-ZOHO"
-		zoho.insert(ignore_permissions=True)
-		self.addCleanup(frappe.delete_doc, "Scheduler Connection", zoho.name, force=True, ignore_permissions=True)
+	def test_a_second_run_changes_nothing(self):
 		name = old_style_row(HOST)
 		google_tokens_to_token_cache.execute()
 		google_tokens_to_token_cache.execute()
-		self.assertEqual(get_decrypted_password("Scheduler Connection", zoho.name, "refresh_token"), "FAKE-REFRESH-ZOHO")
 		self.assertEqual(frappe.get_doc("Token Cache", g.token_cache_name(HOST)).get_password("refresh_token"), "FAKE-REFRESH-OLD")
 		self.assertEqual(frappe.db.get_value("Scheduler Connection", name, "status"), "Active")
 		self.assertEqual(state.connection_state("Google", "Host", HOST)["state"], "not_connected")  # Active, not yet re-verified
@@ -131,8 +132,6 @@ class TestTokenErrors(g.GoogleCase):
 		for error, code, retryable in cases:
 			made = oauth_connection.token_error(error, "Google")
 			self.assertEqual((made.code, made.retryable), (code, retryable), error)
-		zoho = oauth_connection.token_error(CustomOAuth2Error("invalid_code"), "Zoho", refused=("invalid_grant", "invalid_code"))
-		self.assertEqual(zoho.code, "invalid_grant")
 		self.assertIn("not found", oauth_connection.token_error(cases[2][0], "Google").message)
 
 	def test_a_failure_after_a_good_refresh_answer_is_retried_not_reauth(self):

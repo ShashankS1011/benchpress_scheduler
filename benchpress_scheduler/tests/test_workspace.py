@@ -23,7 +23,7 @@ class TestWorkspace(IntegrationTestCase):
 		shortcuts = {s.link_to for s in ws.shortcuts}
 		self.assertEqual(
 			shortcuts,
-			{"Scheduler Job", "Scheduler Booking", "Scheduler Settings", "Scheduler Integration Settings", "Email Queue"},
+			{"Scheduler Job", "Scheduler Booking", "Scheduler Settings", "Email Queue"},
 		)
 		self.assertEqual([r.role for r in ws.roles], ["System Manager"])
 

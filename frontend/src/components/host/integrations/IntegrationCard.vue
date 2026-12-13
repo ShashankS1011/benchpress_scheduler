@@ -2,10 +2,10 @@
 // One provider card (ux spec 44 section 6.9): the provider name (h3) with its parts under it and the state badge at
 // the inline end, the line, then the page's body slot and the actions row. A paper-2 panel with a hairline (UiPanel).
 // The badge word comes only from the card's `state` (state.ts), unless the page passes an override.
-// Cards stay short (owner, 11 Dec 2026): name, badge, one line and the buttons. Longer settings (keys, Zoho CRM,
+// Cards stay short (owner, 11 Dec 2026): name, badge, one line and the buttons. Longer settings (keys,
 // webhooks) open in a dialog. Every card in a row has the same height, with its buttons along the bottom.
 // The badge sits in the header row beside the name at every width (48 M8): a long parts line wraps under the name
-// instead of pushing the badge onto its own line, so Google and Zoho cards read alike.
+// instead of pushing the badge onto its own line, so every card reads alike.
 import { computed } from 'vue'
 import { __ } from '@/i18n'
 import { UiBadge, UiPanel } from '@/components/ui'
@@ -23,7 +23,6 @@ const parts = computed(() => {
 const headingId = computed(() => 'ic-' + props.card.provider + (props.card.scope || ''))
 const ICON: Record<string, string> = {
   google: 'lucide-calendar',
-  zoho: 'lucide-calendar',
   jitsi: 'lucide-video',
   webhooks: 'lucide-webhook',
 }

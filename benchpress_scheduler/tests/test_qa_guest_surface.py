@@ -484,30 +484,25 @@ class TestSurface(GuestSurfaceCase):
 				self.assertTrue(loc.startswith("/login?redirect-to="), (path, loc))
 				self.assertTrue(target == "/scheduler" or target.startswith("/scheduler/"), (path, target))
 				self.assertFalse(target.startswith("//"))
-		# the OAuth return paths. Zoho: a guest gets a 403 and no redirect. Google returns to Frappe's Connected App
-		# callback (wrapped by api.oauth.connected_app_callback): a guest is sent to /login and back to the same callback.
+		# the OAuth return path. Google returns to Frappe's Connected App callback (wrapped by
+		# api.oauth.connected_app_callback): a guest is sent to /login and back to the same callback.
 		# Signed in, a host always lands on the fixed integrations page, whatever extra parameter is added.
 		callbacks = {
-			"zoho": "/api/method/benchpress_scheduler.api.oauth.zoho_callback",
 			"google": "/api/method/frappe.integrations.doctype.connected_app.connected_app.callback/benchpress-scheduler-calendar",
 		}
 		for cb, path in callbacks.items():
 			status, h, text = raw_request("GET", f"{path}?code=x&state=y")
-			if cb == "zoho":
-				self.assertEqual(status, 403, cb)
-				self.assertNotIn("location", h)
-			else:
-				loc = h.get("location", "")
-				self.assertTrue(loc.startswith("/login?") and self.is_same_site(loc), (cb, status, loc))
-				target = parse_qs(urlparse(loc).query).get("redirect-to", [""])[0]
-				self.assertEqual(urlparse(target).path, path, (cb, target))
-				self.assertTrue(self.is_same_site(target), (cb, target))
+			loc = h.get("location", "")
+			self.assertTrue(loc.startswith("/login?") and self.is_same_site(loc), (cb, status, loc))
+			target = parse_qs(urlparse(loc).query).get("redirect-to", [""])[0]
+			self.assertEqual(urlparse(target).path, path, (cb, target))
+			self.assertTrue(self.is_same_site(target), (cb, target))
 			for extra in ("&redirect_uri=https://evil.example.com", "&next=//evil.example.com", "&redirect-to=//evil.example.com",
 					"&location=https://evil.example.com", "&return=//evil.example.com"):
 				n += 1
 				status, h, text = raw_request("GET", f"{path}?code=x&state=" + secrets.token_urlsafe(16) + extra, {"Cookie": cookie})
 				self.assertIn(h.get("location"), ("/scheduler/integrations?oauth=failed", "/scheduler/integrations?oauth=ok"), (cb, extra, status, h.get("location")))
-		NOTE.append(f"open-redirect probes: {n} requests (redirect-to, signed-out shell path, both OAuth callbacks as guest and host): every Location is same-site and under /scheduler")
+		NOTE.append(f"open-redirect probes: {n} requests (redirect-to, signed-out shell path, the OAuth callback as guest and host): every Location is same-site and under /scheduler")
 
 	# 8. a <script> in name and answers ---------------------------------------------------------------------
 	def test_script_in_name_and_answers_is_text_in_the_host_app_and_the_mail(self):

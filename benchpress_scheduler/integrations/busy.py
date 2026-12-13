@@ -32,7 +32,6 @@ CACHE_PREFIX = "benchpress_scheduler:busy:"
 # provider -> dotted path of its CalendarAdapter class, for frappe.get_attr
 ADAPTERS = {
 	"Google": "benchpress_scheduler.integrations.google.GoogleCalendar",
-	"Zoho": "benchpress_scheduler.integrations.zoho_calendar.ZohoCalendar",
 }
 
 

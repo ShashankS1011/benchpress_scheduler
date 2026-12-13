@@ -3,8 +3,8 @@
 // booking), Status (a badge with the word, never colour alone), Reason (wraps), attempts, and Retry on failed rows.
 // Under 640 px UiTable restacks each row: the status leads the first line with Retry beside it, then the time, the
 // provider, the booking and the reason, each with its column name.
-// Words, not stored keys (T-52; 47 host 3, 48 M7): the provider column names the service ("Zoho CRM", "Google
-// Calendar", "Email to the invitee" when the row says who; "Calendar" when no account was linked) and its second line
+// Words, not stored keys (T-52; 47 host 3, 48 M7): the provider column names the service ("Google Calendar",
+// "Email to the invitee" when the row says who; "Calendar" when no account was linked) and its second line
 // is the event ("Booking created"). The reason starts with a capital; a bare HTTP answer reads "Answered 200". An
 // internal mail queue reference and a webhook receiver's body on a delivered row are not shown. The Action column
 // shows only when a row on the page can be retried.
@@ -65,7 +65,7 @@ const exact = (r: JobRow) => {
   return Number.isNaN(t) ? r.modified : new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(t)
 }
 // The service in words. A job with no linked account reports only its kind ("calendar"): it reads "Calendar".
-const KIND_PART: Record<string, string> = { calendar: 'Calendar', meeting: 'Meeting', crm: 'CRM' }
+const KIND_PART: Record<string, string> = { calendar: 'Calendar', meeting: 'Meeting' }
 const providerName = (r: JobRow) => {
   const kind = (r.kind || '').toLowerCase()
   if (kind === 'mail') return r.audience === 'host' ? __('Email to the host') : r.audience === 'invitee' ? __('Email to the invitee') : __('Email')
@@ -75,7 +75,7 @@ const providerName = (r: JobRow) => {
   const part = KIND_PART[kind] || PART_LABEL[kind]
   if (!name) return part ? __(part) : __(PART_LABEL[p] || r.provider || r.kind)
   if (!part) return __(name)
-  // Google's meeting is Meet; Zoho's is Meeting.
+  // Google's meeting product is called Meet, not "Google Meeting".
   return p === 'google' && kind === 'meeting' ? __('Google Meet') : __('{0} {1}', [__(name), __(part)])
 }
 const EVENT: Record<string, string> = {

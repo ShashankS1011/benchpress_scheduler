@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A named provider's keys in a short dialog (design.md §5.3), like the Google and Zoho keys on Calendars and apps:
+// A named provider's keys in a short dialog (design.md §5.3), like the Google keys on Calendars and apps:
 // about 500 px, never scrolling at 768. Add: Frappe's fixed addresses come from SocialLoginKey.get_social_login_provider
 // on an unsaved record, the admin adds the keys (Keycloak also its realm and an optional button label), and the record
 // is inserted on. Edit: only what changed is sent; a secret is sent only when typed (an empty one would remove it).

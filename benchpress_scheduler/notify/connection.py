@@ -1,4 +1,4 @@
-"""A host's Google or Zoho connection broke, or works again (R-06).
+"""A host's Google connection broke, or works again (R-06).
 
 When a provider stops accepting a host's connection (revoked, password changed, client keys changed), the host gets
 ONE mail that says so and links to Integrations; ``reauth_notified_at_utc`` on the connection remembers it. When the

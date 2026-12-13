@@ -150,19 +150,17 @@ describe('QuestionEditor', () => {
 })
 
 describe('LocationTab', () => {
-  it('disables Google Meet and Zoho Meeting with Connect first; Jitsi says no setup', async () => {
+  it('disables Google Meet with Connect first; Jitsi says no setup', async () => {
     const form = reactive(blankForm())
     const w = mount(LocationTab, { attachTo: document.body, props: { form, errors: {}, options: [{ type: 'Jitsi', selectable: true }, { type: 'Google Meet', selectable: false, reason: 'x' }] }, global: { stubs: { RouterLink: true } } })
     const radios = w.findAll('[role="radio"]')
-    expect(radios.length).toBe(6)
+    expect(radios.length).toBe(5)
     const byText = (t: string) => radios.find((r) => r.text().includes(t))!
     expect(byText('Jitsi').text()).toContain('No setup needed')
-    for (const t of ['Google Meet', 'Zoho Meeting']) {
-      const r = byText(t)
-      expect(r.attributes('disabled')).toBeDefined()
-      expect(r.text()).toContain('Connect first')
-      expect(r.text()).toContain('on the Integrations page')
-    }
+    const meet = byText('Google Meet')
+    expect(meet.attributes('disabled')).toBeDefined()
+    expect(meet.text()).toContain('Connect first')
+    expect(meet.text()).toContain('on the Integrations page')
     expect(byText('Custom link').attributes('disabled')).toBeUndefined()
     w.unmount()
   })
@@ -170,7 +168,6 @@ describe('LocationTab', () => {
     const form = reactive(blankForm())
     const w = mount(LocationTab, { props: { form, errors: {}, options: [{ type: 'Google Meet', selectable: true }] }, global: { stubs: { RouterLink: true } } })
     expect(w.findAll('[role="radio"]').find((r) => r.text().includes('Google Meet'))!.attributes('disabled')).toBeUndefined()
-    expect(w.findAll('[role="radio"]').find((r) => r.text().includes('Zoho Meeting'))!.attributes('disabled')).toBeDefined()
   })
 })
 

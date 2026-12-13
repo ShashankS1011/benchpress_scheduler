@@ -1,6 +1,6 @@
 """Runs one Scheduler Job (plan §3.8, rule §8.1-13).
 
-Contract for handlers (mail, webhook, calendar, meeting, crm): ``handler(job) -> dict | None`` where ``job``
+Contract for handlers (mail, webhook, calendar, meeting): ``handler(job) -> dict | None`` where ``job``
 is the Scheduler Job document. Return ``None`` or ``{"status": "Sent"|"Skipped"|"Sending", "reason": str,
 "response_code": int, "response_excerpt": str}`` (``Sending``: the mail waits in the Email Queue, see
 ``notify/delivery.py``). Raise ``ProviderError(code, retryable, message)`` for a
@@ -36,10 +36,7 @@ HANDLERS = {
 	("mail", None): "benchpress_scheduler.notify.mail.run_job",
 	("webhook", None): "benchpress_scheduler.integrations.webhooks.run_job",
 	("calendar", "Google"): "benchpress_scheduler.integrations.google.run_calendar_job",
-	("calendar", "Zoho"): "benchpress_scheduler.integrations.zoho_calendar.run_job",
 	("meeting", "Google"): "benchpress_scheduler.integrations.google.run_meeting_job",
-	("meeting", "Zoho"): "benchpress_scheduler.integrations.zoho_meeting.run_job",
-	("crm", "Zoho"): "benchpress_scheduler.integrations.zoho_crm.run_job",
 }
 _overrides: dict = {}
 
@@ -95,8 +92,6 @@ def _resolve(kind: str, provider: str | None):
 
 def _precheck(job) -> dict | None:
 	"""Honest skips: nothing is connected, so there is nothing to do and nothing to retry."""
-	if job.kind == "crm" and not state.workspace_zoho_connection():
-		return {"status": "Skipped", "reason": "Zoho is not connected."}
 	if job.kind == "calendar" and not state.host_calendar_connection(job.host):
 		return {"status": "Skipped", "reason": "The host has no calendar connected."}
 	if job.kind == "meeting":

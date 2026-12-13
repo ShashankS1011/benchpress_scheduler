@@ -1,6 +1,6 @@
 """permission_query_conditions and has_permission hooks for the doctypes a host is narrowed on (plan §2.4).
 
-The doctypes only admins use (Settings, Branding, Integration Settings, Connection, Job, Webhook) have no hook:
+The doctypes only admins use (Settings, Branding, Connection, Job, Webhook) have no hook:
 their DocType permission rows already decide, which is what a hook that answers "" or True did.
 
 How Frappe reads these (frappe/permissions.py has_controller_permissions): a has_permission hook can

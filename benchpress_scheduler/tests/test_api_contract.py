@@ -62,7 +62,6 @@ def _layers(fn):
 
 
 GOOGLE_FIELDS = ("enable", "client_id", "client_secret")
-ZOHO_FIELDS = ("zoho_dc", "zoho_client_id", "zoho_client_secret")
 # Frappe's own guest-allowed endpoints that this app replaces (hooks.py override_whitelisted_methods): not part of the
 # app's API, they keep Frappe's guest behaviour (a guest is sent to /login and back).
 FRAPPE_OVERRIDES = (("oauth", "connected_app_callback"),)
@@ -82,18 +81,16 @@ def _snapshot_clients():
 
 	return {
 		"google": grab("Google Settings", GOOGLE_FIELDS),
-		"zoho": grab("Scheduler Integration Settings", ZOHO_FIELDS),
 		"apps": {name for name in CONNECTED_APP_NAMES if frappe.db.exists("Connected App", name)},
 	}
 
 
 def _restore_clients(snap):
-	for doctype, key in (("Google Settings", "google"), ("Scheduler Integration Settings", "zoho")):
-		doc = frappe.get_doc(doctype)
-		for f, v in snap[key].items():
-			doc.set(f, v)
-		doc.flags.ignore_permissions = True
-		doc.save()
+	doc = frappe.get_doc("Google Settings")
+	for f, v in snap["google"].items():
+		doc.set(f, v)
+	doc.flags.ignore_permissions = True
+	doc.save()
 	for name in CONNECTED_APP_NAMES:
 		if name not in snap["apps"] and frappe.db.exists("Connected App", name):
 			frappe.delete_doc("Connected App", name, force=True, ignore_permissions=True, delete_permanently=True)
@@ -238,7 +235,7 @@ class TestApiContract(IntegrationTestCase):
 			for module, name, _verbs, who, _sig, args in SPEC:
 				if who == "guest":
 					continue
-				if who == "SM" and user == ADMIN:  # the Google and Zoho client keys are for System Managers (SEC-01)
+				if who == "SM" and user == ADMIN:  # the Google client keys are for System Managers (SEC-01)
 					with self.assertRaises(frappe.PermissionError, msg=f"{module}.{name}"):
 						_fn(module, name)(**args)
 					continue
@@ -361,7 +358,7 @@ class TestApiContract(IntegrationTestCase):
 			{"checklist", "today", "upcoming", "pending", "counts", "event_types", "warnings", "alerts"},
 		)
 		cards = _fn("integrations", "get_cards")()
-		self.assertEqual({c["provider"] for c in cards["cards"]}, {"google", "zoho", "jitsi", "webhooks"})
+		self.assertEqual({c["provider"] for c in cards["cards"]}, {"google", "jitsi", "webhooks"})
 		self.assertNotIn("connected", {c["state"] for c in cards["cards"]})
 		self.assertEqual(
 			set(_fn("admin", "get_health")()),

@@ -6,7 +6,7 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from benchpress_scheduler.integrations import google, zoho_meeting
+from benchpress_scheduler.integrations import google
 
 
 def seat(name, status="Confirmed", external=None, join_url="", state="None"):
@@ -37,9 +37,3 @@ class TestGroupMeeting(IntegrationTestCase):
 		with mock.patch.object(google.frappe, "get_all", return_value=[cancelled_first]), mock.patch.object(google.engine, "set_external") as se:
 			self.assertEqual(google._held_session_events(b2), ["EV1"])
 			se.assert_called_once_with("s1", google.MEET_EVENT_KEY, "")
-
-	def test_zoho_meeting_id_is_found_on_a_cancelled_first_seat(self):
-		b2, _ = booking("s2", None)
-		rows = [frappe._dict(name="s1", external=json.dumps({zoho_meeting.KEY_EXTERNAL: "ZM-1"}))]
-		with mock.patch.object(zoho_meeting.frappe, "get_all", return_value=rows):
-			self.assertEqual(zoho_meeting._session_meeting(b2), ("s1", "ZM-1"))

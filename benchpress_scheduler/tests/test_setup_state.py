@@ -197,7 +197,7 @@ DEMO_HOST1 = "demo.host1@example.com"
 DEMO_ADMIN = "demo.admin@example.com"
 STEP_DETAIL_KEYS = {
 	"email": {"account"},
-	"integrations": {"google", "zoho"},
+	"integrations": {"google"},
 	"branding": set(),
 	"people": {"hosts", "invited"},
 	"teams": {"teams"},
@@ -205,7 +205,7 @@ STEP_DETAIL_KEYS = {
 # Every key the answer may hold, at any depth. Anything else (an `admins` key, an admin count) fails the leak test.
 ALLOWED_KEYS = {
 	"waiting_on", "workspace", "key", "by", "ready", "steps", "done", "required", "can_do", "detail",
-	"account", "google", "zoho", "hosts", "invited", "teams",
+	"account", "google", "hosts", "invited", "teams",
 }
 SM = "system_manager"
 SA = "scheduler_admin"
@@ -319,7 +319,6 @@ class TestSetupStateRules(IntegrationTestCase):
 			steps = {s["key"]: s for s in ws["steps"]}
 			self.assertIsInstance(steps["email"]["detail"]["account"], str)
 			self.assertIsInstance(steps["integrations"]["detail"]["google"], bool)
-			self.assertIsInstance(steps["integrations"]["detail"]["zoho"], bool)
 			for key, field in (("people", "hosts"), ("people", "invited"), ("teams", "teams")):
 				self.assertIsInstance(steps[key]["detail"][field], int)
 
@@ -359,21 +358,19 @@ class TestSetupStateRules(IntegrationTestCase):
 		self.assertTrue(frappe.db.exists("Email Account", account))
 
 	# -- §2.2 rule: integrations --------------------------------------------------------------------
-	def test_integrations_done_with_a_google_or_zoho_client_and_never_required(self):
-		from benchpress_scheduler.integrations.state import google_client_configured, zoho_client_configured
+	def test_integrations_done_with_a_google_client_and_never_required(self):
+		from benchpress_scheduler.integrations.state import google_client_configured
 
 		real = self._steps()["integrations"]
-		self.assertEqual(real["done"], google_client_configured() or zoho_client_configured())
-		for google, zoho in ((False, False), (True, False), (False, True), (True, True)):
-			with patch.object(_setup, "google_client_configured", return_value=google), patch.object(
-				_setup, "zoho_client_configured", return_value=zoho
-			):
+		self.assertEqual(real["done"], google_client_configured())
+		for google in (False, True):
+			with patch.object(_setup, "google_client_configured", return_value=google):
 				step = self._steps()["integrations"]
-				self.assertEqual(step["done"], google or zoho, (google, zoho))
+				self.assertEqual(step["done"], google, google)
 				self.assertFalse(step["required"])
-				self.assertEqual(step["detail"], {"google": google, "zoho": zoho})
+				self.assertEqual(step["detail"], {"google": google})
 				waiting = self._waiting()
-				if google or zoho:
+				if google:
 					self.assertNotIn("calendar_keys", waiting)
 				else:
 					self.assertEqual(waiting.get("calendar_keys"), SM)
@@ -383,7 +380,7 @@ class TestSetupStateRules(IntegrationTestCase):
 		self._host_profile()
 		with patch.object(_setup, "email_ready", return_value=True), patch.object(
 			_setup, "google_client_configured", return_value=False
-		), patch.object(_setup, "zoho_client_configured", return_value=False):
+		):
 			self.assertTrue(self._state(R_ADMIN)["workspace"]["ready"])
 
 	# -- §2.2 rule: branding ------------------------------------------------------------------------
@@ -442,9 +439,7 @@ class TestSetupStateRules(IntegrationTestCase):
 		self._branding(organisation_name="Example Clinic Group")
 		self._host_profile()
 		self._all_teams_inactive()  # teams is not required
-		with patch.object(_setup, "google_client_configured", return_value=False), patch.object(
-			_setup, "zoho_client_configured", return_value=False
-		):
+		with patch.object(_setup, "google_client_configured", return_value=False):
 			with patch.object(_setup, "email_ready", return_value=True):
 				ws = self._state(R_ADMIN)["workspace"]
 				self.assertTrue(ws["ready"])
@@ -469,9 +464,7 @@ class TestSetupStateRules(IntegrationTestCase):
 
 		with patch.object(_setup, "email_ready", return_value=False), patch.object(
 			_setup, "google_client_configured", return_value=False
-		), patch.object(_setup, "zoho_client_configured", return_value=False), patch.object(
-			_setup, "failed_mail", side_effect=failed
-		):
+		), patch.object(_setup, "failed_mail", side_effect=failed):
 			answer = self._state(R_HOST)
 		self.assertEqual(
 			answer["waiting_on"],

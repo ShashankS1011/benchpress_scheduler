@@ -10,11 +10,11 @@ from frappe.rate_limiter import rate_limit
 
 from benchpress_scheduler.api._common import ADMIN_ROLE, HOST_ROLE, invalid, is_admin, is_system_manager, require_role, sched_error
 from benchpress_scheduler.engine import ratelimit
-from benchpress_scheduler.integrations import busy, gmail, google, state, store, webhooks, zoho_oauth
+from benchpress_scheduler.integrations import busy, gmail, google, state, store, webhooks
 from benchpress_scheduler.integrations.base import ProviderError, redact_text
 from benchpress_scheduler.jobs import outbox
 
-PROVIDERS = ("google", "zoho")
+PROVIDERS = ("google",)
 SCOPES = ("host", "workspace")
 
 
@@ -25,25 +25,6 @@ def _check_provider_scope(provider: str, scope: str):
 		invalid(frappe._("Unknown scope."), ["scope"])
 	if scope == "workspace":
 		require_role(ADMIN_ROLE)
-
-
-ZOHO_NOTE = "Not yet tested with a real Zoho account."
-ZOHO_DC_NOTE = " The Calendar and Meeting addresses for this data centre are also unconfirmed."
-
-
-def _verified_dcs(settings, fieldname: str) -> set[str]:
-	return {p.strip().lower() for p in (settings.get(fieldname) or "").replace(",", "\n").splitlines() if p.strip()}
-
-
-def zoho_note(scope: str, dc: str, settings) -> str:
-	"""Honest line for the Zoho card (T-24, plan 41 review). Every data centre, .com included, says it is not
-	verified live until a successful live test call for THAT data centre has set the flag; outside .com the
-	Calendar and Meeting addresses are also unconfirmed. A host card is clear only when both Calendar and Meeting
-	were verified for the data centre; the workspace (CRM) card has no live flag yet, so it keeps the line."""
-	dc = (dc or "com").strip().lower()
-	if scope == "host" and dc in _verified_dcs(settings, "zoho_calendar_verified_dcs") and dc in _verified_dcs(settings, "zoho_meeting_verified_dcs"):
-		return ""
-	return ZOHO_NOTE + (ZOHO_DC_NOTE if dc != "com" else "")
 
 
 def _iso(value):
@@ -62,31 +43,6 @@ def _calendar_rows(conn: dict | None) -> list[dict]:
 		}
 		for r in frappe.get_doc("Scheduler Connection", conn["name"]).calendars
 	]
-
-
-def zoho_card(scope: str = "workspace", user: str | None = None) -> dict:
-	"""The Zoho card. State comes from ``state.connection_state``; no secret, token or id ever appears."""
-	user = user or frappe.session.user
-	st = state.connection_state("Zoho", "Workspace" if scope == "workspace" else "Host", user)
-	settings = frappe.get_doc("Scheduler Integration Settings")
-	card = {
-		"provider": "zoho",
-		"scope": scope,
-		"parts": ["crm", "calendar", "meeting"],
-		"state": st["state"],
-		"account_label": st["account_label"],
-		"verified_at": _iso(st["verified_at"]),
-		"reason": st["reason"],
-		# the redirect address and the client ID are for Benchpress staff, who register the client (SEC-01)
-		"redirect_uris": [zoho_oauth.redirect_uri()] if scope == "workspace" and is_system_manager() else [],
-		"dc": st["dc"] or settings.zoho_dc or "com",
-		"notes": zoho_note(scope, st["dc"] or settings.zoho_dc or "com", settings),
-	}
-	if scope == "workspace" and is_system_manager():  # a public identifier, but only staff manage the client
-		card["client_id"] = (settings.zoho_client_id or "").strip()
-	if scope == "host":
-		card["calendars"] = _calendar_rows(state.get_connection("Zoho", "Host", user))
-	return card
 
 
 GOOGLE_NOTE = "Not yet tested with a real Google account."
@@ -108,7 +64,6 @@ def google_card(scope: str = "host", user: str | None = None) -> dict:
 			"verified_at": None,
 			"reason": "Client saved. Each host connects their own calendar." if configured else "",
 			"redirect_uris": google.redirect_uris() if staff else [],
-			"dc": "",
 			"notes": GOOGLE_NOTE,
 			"client_id": (frappe.db.get_single_value("Google Settings", "client_id") or "").strip() if configured and staff else "",
 		}
@@ -124,7 +79,6 @@ def google_card(scope: str = "host", user: str | None = None) -> dict:
 		"verified_at": _iso(st["verified_at"]),
 		"reason": st["reason"],
 		"redirect_uris": [],
-		"dc": "",
 		"notes": GOOGLE_NOTE,
 		"calendars": calendars,
 	}
@@ -140,11 +94,6 @@ def _check_google_host():
 
 def _google_connection():
 	return state.get_connection("Google", "Host", frappe.session.user)
-
-
-def _zoho_connection(scope: str):
-	"""The caller's Zoho connection row as a dict (name, ...), or None."""
-	return state.get_connection("Zoho", "Workspace" if scope == "workspace" else "Host", frappe.session.user)
 
 
 def _check_host_profile(scope: str):
@@ -239,7 +188,6 @@ def jitsi_card() -> dict:
 		"verified_at": None,
 		"reason": "",
 		"redirect_uris": [],
-		"dc": "",
 		"notes": JITSI_NOTE,
 	}
 
@@ -257,7 +205,6 @@ def webhooks_card() -> dict:
 		"verified_at": None,
 		"reason": "",
 		"redirect_uris": [],
-		"dc": "",
 		"notes": "",
 		"count": total,
 		"active_count": active,
@@ -274,19 +221,13 @@ def get_cards():
 		cards.append(google_card("workspace"))
 	if not is_admin() or has_profile:
 		cards.append(google_card("host"))
-	cards.append(zoho_card("workspace" if is_admin() else "host"))
-	if is_admin() and has_profile:
-		cards.append(zoho_card("host"))
 	cards.append(jitsi_card())
 	if is_admin():
 		cards.append(webhooks_card())
-	result = {
+	return {
 		"cards": cards,
 		"mail": gmail.mail_state(frappe.session.user),
 	}
-	if is_admin():
-		result["crm_settings"] = crm_settings()
-	return result
 
 
 @frappe.whitelist(methods=["GET"])
@@ -312,99 +253,24 @@ def save_google_client(client_id: str, client_secret: str):
 
 
 @frappe.whitelist(methods=["POST"])
-@rate_limit(limit=ratelimit.scaled(20), seconds=60, ip_based=False, user_based=True)
-def save_zoho_client(dc: str, client_id: str, client_secret: str):
-	"""Store the Zoho client (data centre, id, secret). The answer is the card: it never holds the secret.
-	System Manager only (Benchpress staff), like the Google client."""
-	require_role("System Manager")
-	if not isinstance(dc, str) or dc.strip().lower() not in zoho_oauth.DCS:
-		invalid(frappe._("Choose a data centre."), ["dc"])
-	if not isinstance(client_id, str) or not client_id.strip() or len(client_id.strip()) > 200:
-		invalid(frappe._("Enter the client ID."), ["client_id"])
-	client_secret = client_secret.strip() if isinstance(client_secret, str) else ""
-	if not client_secret or len(client_secret) > 500:
-		invalid(frappe._("Enter the client secret."), ["client_secret"])
-	zoho_oauth.save_client(dc.strip().lower(), client_id.strip(), client_secret)
-	return zoho_card("workspace")
-
-
-CRM_SETTING_KEYS = ("crm_record_type", "crm_lead_source", "crm_trigger_workflows", "crm_cancel_action")
-
-
-def crm_settings() -> dict:
-	"""Current CRM settings (admins only; callers check the role)."""
-	doc = frappe.get_doc("Scheduler Integration Settings")
-	return {
-		"crm_record_type": doc.crm_record_type or "Lead",
-		"crm_lead_source": doc.crm_lead_source or "",
-		"crm_trigger_workflows": 1 if doc.crm_trigger_workflows else 0,
-		"crm_cancel_action": doc.crm_cancel_action or "Mark cancelled",
-	}
-
-
-@frappe.whitelist(methods=["POST"])
-def save_crm_settings(settings: dict):
-	"""Lead or Contact, lead source, whether Zoho workflows run, and what a cancel does."""
-	require_role(ADMIN_ROLE)
-	if not isinstance(settings, dict):
-		invalid(frappe._("The settings are not valid."), ["settings"])
-	doc = frappe.get_doc("Scheduler Integration Settings")
-	if "crm_record_type" in settings:
-		if settings["crm_record_type"] not in ("Lead", "Contact", "Contact and Account"):
-			invalid(frappe._("Choose Lead, Contact, or Contact and Account."), ["crm_record_type"])
-		doc.crm_record_type = settings["crm_record_type"]
-	if "crm_lead_source" in settings:
-		source = settings["crm_lead_source"]
-		if not isinstance(source, str) or not source.strip() or len(source.strip()) > 80:
-			invalid(frappe._("Enter a lead source of up to 80 characters."), ["crm_lead_source"])
-		doc.crm_lead_source = source.strip()
-	if "crm_trigger_workflows" in settings:
-		doc.crm_trigger_workflows = 1 if settings["crm_trigger_workflows"] in (1, True, "1") else 0
-	if "crm_cancel_action" in settings:
-		if settings["crm_cancel_action"] not in ("Mark cancelled", "Do nothing"):
-			invalid(frappe._("Choose what happens on a cancel."), ["crm_cancel_action"])
-		doc.crm_cancel_action = settings["crm_cancel_action"]
-	store.save_doc(doc)  # no role has DocType rights on this single; Scheduler Admin checked above
-	return crm_settings()
-
-
-@frappe.whitelist(methods=["POST"])
 @rate_limit(limit=ratelimit.scaled(20), seconds=600, ip_based=False, user_based=True)
 def begin_oauth(provider: str, scope: str):
-	"""``{url}`` to send the browser to. Google: Frappe's Connected App flow, its state kept in the caller's Token Cache.
-	Zoho: the state is 32 random bytes kept 10 minutes, single use, bound to the caller."""
+	"""``{url}`` to send the browser to: Frappe's Connected App flow, its state kept in the caller's Token Cache."""
 	require_role()
-	user = frappe.session.user
 	_check_provider_scope(provider, scope)
-	if provider == "google":
-		if scope != "host":
-			invalid(frappe._("Google connects per host."), ["scope"])
-		if not state.google_client_configured():
-			sched_error("NOT_CONFIGURED", frappe._("Google is not set up for this workspace yet. Ask an admin."))
-		_check_google_host()
-		return {"url": google.begin(user)}
-	_check_host_profile(scope)
-	if not state.zoho_client_configured():
-		sched_error("NOT_CONFIGURED", frappe._("Zoho is not set up for this workspace yet. Ask an admin."))
-	state_token = zoho_oauth.new_state(user, scope)
-	return {"url": zoho_oauth.authorize_url(scope, state_token)}
+	if scope != "host":
+		invalid(frappe._("Google connects per host."), ["scope"])
+	if not state.google_client_configured():
+		sched_error("NOT_CONFIGURED", frappe._("Google is not set up for this workspace yet. Ask an admin."))
+	_check_google_host()
+	return {"url": google.begin(frappe.session.user)}
 
 
 @frappe.whitelist(methods=["POST"])
 def test_connection(provider: str, scope: str):
 	require_role()
 	_check_provider_scope(provider, scope)
-	if provider == "google":
-		return _google_test(scope)
-	_check_host_profile(scope)
-	conn = _zoho_connection(scope)
-	if conn and conn["has_refresh_token"]:
-		try:
-			zoho_oauth.test_connection(conn["name"])
-		except ProviderError:
-			pass  # the card shows the reason (status Error or Needs reauth); nothing is raised to the browser
-		frappe.db.commit()  # nosemgrep
-	return zoho_card(scope)
+	return _google_test(scope)
 
 
 def _google_test(scope: str) -> dict:
@@ -425,19 +291,13 @@ def _google_test(scope: str) -> dict:
 def disconnect(provider: str, scope: str):
 	require_role()
 	_check_provider_scope(provider, scope)
-	if provider == "google":
-		if scope != "host":
-			return google_card("workspace")
-		_check_google_host()
-		conn = _google_connection()
-		if conn:
-			google.disconnect(conn["name"])
-		return google_card("host")
-	_check_host_profile(scope)
-	conn = _zoho_connection(scope)
+	if scope != "host":
+		return google_card("workspace")
+	_check_google_host()
+	conn = _google_connection()
 	if conn:
-		zoho_oauth.disconnect(conn["name"])
-	return zoho_card(scope)
+		google.disconnect(conn["name"])
+	return google_card("host")
 
 
 MAX_CALENDARS = 50
@@ -453,13 +313,8 @@ def set_calendar_selection(provider: str, calendars: list):
 	require_role()
 	if provider not in PROVIDERS:
 		invalid(frappe._("Unknown provider."), ["provider"])
-	user = frappe.session.user
-	if provider == "google":
-		_check_google_host()
-		conn = _google_connection()
-	else:
-		_check_host_profile("host")
-		conn = _zoho_connection("host")
+	_check_google_host()
+	conn = _google_connection()
 	if not conn or not conn["has_refresh_token"]:
 		invalid(frappe._("Connect your calendar first."), ["provider"])
 	if not isinstance(calendars, list) or len(calendars) > MAX_CALENDARS:
@@ -491,7 +346,7 @@ def set_calendar_selection(provider: str, calendars: list):
 		row.is_destination = 1 if row.calendar_id == destination else 0
 	store.save_doc(doc)  # the caller owns this connection (matched on their own user above)
 	frappe.cache.delete_keys(busy.CACHE_PREFIX)  # the next slot list reads the new selection
-	return google_card("host") if provider == "google" else zoho_card("host")
+	return google_card("host")
 
 
 def _gmail_call(fn):

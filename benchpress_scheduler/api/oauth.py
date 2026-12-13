@@ -1,9 +1,8 @@
 """OAuth callbacks (plan §3.5).
 
-`zoho_callback` is GET and NOT allow_guest: a signed-out browser gets Frappe's 403 and nothing is stored. The callbacks
-never raise for this app's providers: any failure redirects to `/scheduler/integrations?oauth=failed` (plan §3.5). The
-`code` argument is copied into a variable named `oauth_code_token` first so Frappe's traceback sanitizer would hide it
-(§8.1-13).
+The callback never raises for this app's providers: any failure redirects to `/scheduler/integrations?oauth=failed`
+(plan §3.5). The `code` argument is copied into a variable named `oauth_code_token` first so Frappe's traceback
+sanitizer would hide it (§8.1-13).
 
 Google returns to Frappe's own Connected App callback; `connected_app_callback` replaces it through
 `override_whitelisted_methods` (hooks.py) for every Connected App on the site, so it stays guest-allowed like Frappe's
@@ -18,7 +17,7 @@ from frappe.rate_limiter import rate_limit
 
 from benchpress_scheduler.api._common import require_role
 from benchpress_scheduler.engine import ratelimit
-from benchpress_scheduler.integrations import google, oauth_connection, zoho_oauth
+from benchpress_scheduler.integrations import google, oauth_connection
 from benchpress_scheduler.integrations.base import log_error_redacted
 
 FAILED_PATH = "/scheduler/integrations?oauth=failed"
@@ -77,25 +76,3 @@ def connected_app_name() -> str:
 		frappe.throw(frappe._("Invalid Parameters."))
 	return path[3]
 
-
-@frappe.whitelist(methods=["GET"])
-def zoho_callback(code: str = "", state: str = "", location: str = "", error: str = ""):
-	"""Zoho sends the browser back here with ``code``, ``state`` and ``location`` (the data centre).
-
-	Not allow_guest: a signed-out browser gets Frappe's 403 before this runs and nothing is stored. Signed in,
-	the state must be known, unused, unexpired and bound to this user. The redirect target is always
-	/scheduler/integrations; the page re-reads the connection state from the server (no claim in the URL)."""
-	require_role()
-	user = frappe.session.user
-	oauth_code_token = code if isinstance(code, str) else ""
-	oauth_state_token = state if isinstance(state, str) else ""
-	zoho_location = location if isinstance(location, str) else ""
-	try:
-		if error or not oauth_code_token or not oauth_state_token:
-			if oauth_state_token:
-				zoho_oauth.consume_state(oauth_state_token, user)  # a refused consent still uses the state up
-			return _redirect(FAILED_PATH)
-		ok = zoho_oauth.complete_callback(oauth_code_token, oauth_state_token, zoho_location[:20], user)
-	except Exception:
-		ok = False
-	_redirect(OK_PATH if ok else FAILED_PATH)

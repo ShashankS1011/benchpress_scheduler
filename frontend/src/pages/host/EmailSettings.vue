@@ -103,16 +103,6 @@ const PROVIDERS: Provider[] = [
     linkLabel: 'How to turn on SMTP sign-in',
   },
   {
-    value: 'zoho',
-    label: 'Zoho Mail',
-    server: 'smtp.zoho.com',
-    port: 587,
-    security: 'starttls',
-    help: 'Use smtp.zoho.in for accounts in India and smtp.zoho.eu for Europe. With two-factor sign-in, use an app password.',
-    link: 'https://www.zoho.com/mail/help/zoho-smtp.html',
-    linkLabel: 'Zoho Mail SMTP settings',
-  },
-  {
     value: 'ses',
     label: 'Amazon SES',
     server: 'email-smtp.us-east-1.amazonaws.com',
@@ -170,7 +160,6 @@ function guessProvider(server: string): string {
   const host = server.toLowerCase()
   if (host === 'smtp.gmail.com') return 'google'
   if (host === 'smtp.office365.com' || host === 'smtp-mail.outlook.com') return 'microsoft'
-  if (host.startsWith('smtp.zoho.')) return 'zoho'
   if (host.startsWith('email-smtp.') && host.endsWith('.amazonaws.com')) return 'ses'
   return 'other'
 }

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Setup links on the Google and Zoho key forms: the provider consoles and the setup guide, in a new tab.
+// Setup links on the Google key form: the Google Cloud console pages and the setup guide, in a new tab.
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import SetupLinks from '../SetupLinks.vue'
 
 const mocks = { __: (s: string) => s }
-const show = (props: { provider: string; dc?: string }) => mount(SetupLinks, { props, global: { mocks } })
+const show = (props: { provider: string }) => mount(SetupLinks, { props, global: { mocks } })
 const href = (w: ReturnType<typeof show>, key: string) => w.get(`[data-testid=setup-link-${key}]`).attributes('href')
 
 describe('SetupLinks', () => {
@@ -21,10 +21,7 @@ describe('SetupLinks', () => {
     }
   })
 
-  it('Zoho: the API console follows the data centre', () => {
-    expect(href(show({ provider: 'zoho' }), 'zoho-console')).toBe('https://api-console.zoho.com')
-    expect(href(show({ provider: 'zoho', dc: 'in' }), 'zoho-console')).toBe('https://api-console.zoho.in')
-    expect(href(show({ provider: 'zoho', dc: 'eu' }), 'zoho-console')).toBe('https://api-console.zoho.eu')
-    expect(href(show({ provider: 'zoho', dc: 'eu' }), 'guide')).toMatch(/#3-zoho-client$/)
+  it('a provider without a key form gets no links', () => {
+    expect(show({ provider: 'jitsi' }).findAll('a')).toHaveLength(0)
   })
 })

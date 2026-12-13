@@ -7,9 +7,9 @@ down, Redis flushed) is picked up by ``tasks.sweep``.
 Effects per event:
 
 ======================  ======================================================================
-created                 mail (invitee, each host), meeting (Google Meet / Zoho Meeting only),
-                        calendar (each host), crm, webhook (each matching subscription)
-rescheduled, cancelled  mail, calendar, crm, webhook; cancelled also deletes a provider meeting
+created                 mail (invitee, each host), meeting (Google Meet only), calendar (each host),
+                        webhook (each matching subscription)
+rescheduled, cancelled  mail, calendar, webhook; cancelled also deletes a provider meeting
 pending                 mail only (nothing leaves the building before the host accepts)
 rescheduled (Pending)   mail only, for the same reason (R-02): the request moved, nothing outside knows of it
 reminder                mail for ``recipient`` (Invitee, Host or Both)
@@ -31,7 +31,7 @@ from benchpress_scheduler.integrations.base import log_error_redacted
 
 EVENTS = ("created", "rescheduled", "cancelled", "pending", "reminder")
 WEBHOOK_EVENT = {"created": "booking.created", "rescheduled": "booking.rescheduled", "cancelled": "booking.cancelled"}
-MEETING_PROVIDERS = {"Google Meet": "Google", "Zoho Meeting": "Zoho"}
+MEETING_PROVIDERS = {"Google Meet": "Google"}
 QUEUE = "short"
 JOB_TIMEOUT = 120
 
@@ -123,7 +123,7 @@ def plan(booking, event: str, manage_token: str | None = None, *, recipient: str
 	if event not in EVENTS:
 		raise ValueError(f"unknown event {event!r}")
 	if frappe.flags.get("in_demo_load"):
-		return []  # the demo loader (T-38) queues no mail, webhook or CRM job
+		return []  # the demo loader (T-38) queues no mail or webhook job
 	bk = _booking_doc(booking)
 	uid = bk.get("booking_uid") or bk.name
 	base = f"{uid}:{int(bk.get('sequence') or 0)}:{event}"
@@ -146,14 +146,13 @@ def plan(booking, event: str, manage_token: str | None = None, *, recipient: str
 	if event in ("pending", "reminder") or (event == "rescheduled" and bk.get("status") == "Pending"):
 		return _after_commit(created)
 
-	# meeting, calendar, crm, webhook
+	# meeting, calendar, webhook
 	provider = MEETING_PROVIDERS.get(bk.get("location_type") or "")
 	if provider and event in ("created", "cancelled") and not _shared_session_meeting(bk, event):
 		add(_insert(f"{base}:meeting", "meeting", provider, event, bk, host=organizer))
 	for h in hosts:
 		conn = _memo(("calendar", h), lambda h=h: state.host_calendar_connection(h))
 		add(_insert(f"{base}:calendar:{h}", "calendar", (conn or {}).get("provider") or "", event, bk, host=h))
-	add(_insert(f"{base}:crm", "crm", "Zoho", event, bk))
 	for wh in _matching_webhooks(bk.event_type, WEBHOOK_EVENT[event]):
 		add(_insert(f"{base}:webhook:{wh}", "webhook", "Webhook", event, bk, webhook=wh, payload={"delivery_id": "evt_" + frappe.generate_hash(length=20)}))
 	return _after_commit(created)
