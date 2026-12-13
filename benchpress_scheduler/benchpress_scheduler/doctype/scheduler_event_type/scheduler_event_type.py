@@ -187,6 +187,21 @@ class SchedulerEventType(UniqueFieldErrors, Document):
 			return self.host
 		return frappe.db.get_value("Scheduler Host", {"user": frappe.session.user}, "name")
 
+	def get_locked_team_members(self) -> set:
+		"""The team's members, read after its row lock (the lock a team save takes first) and with a locking read, so a
+		team save that is removing a member finishes before this one reads and a plain read of an older snapshot
+		cannot list the removed host. The wait can end in a lock timeout or deadlock error: the save is then refused."""
+		frappe.db.get_value("Scheduler Team", self.team, "name", for_update=True)
+		member = frappe.qb.DocType("Scheduler Team Member")
+		rows = (
+			frappe.qb.from_(member)
+			.select(member.host)
+			.where((member.parent == self.team) & (member.parenttype == "Scheduler Team"))
+			.for_update()
+			.run()
+		)
+		return {host for (host,) in rows}
+
 	def check_hosts(self):
 		rows = self.hosts or []
 		if len(rows) > MAX_HOSTS:
@@ -195,9 +210,7 @@ class SchedulerEventType(UniqueFieldErrors, Document):
 			if rows:
 				frappe.throw(_("Only team event types have a host list."))
 			return
-		members = set(
-			frappe.get_all("Scheduler Team Member", filters={"parent": self.team, "parenttype": "Scheduler Team"}, pluck="host")
-		)
+		members = self.get_locked_team_members()
 		# priority and weight are no longer read or written (D-2); a host keeps its stored values for a rollback
 		before = self.get_doc_before_save()
 		kept = {row.host: row for row in (before.hosts if before else [])}

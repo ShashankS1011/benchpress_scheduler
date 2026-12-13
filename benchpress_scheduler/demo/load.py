@@ -645,9 +645,21 @@ def _make_webhook() -> None:
 	).insert(ignore_permissions=True)
 	if not local:
 		return
-	fd = os.open(D.WEBHOOK_SECRET_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-	with os.fdopen(fd, "w") as fh:
-		fh.write(secret)
+	save_webhook_secret(secret)
+
+
+def save_webhook_secret(secret: str) -> None:
+	"""A fresh owner-only file. /tmp is shared: opening an existing path would follow a symlink another user planted
+	and keep that file's owner, so the old file is removed first and the new one must not exist and not be a link."""
+	path = D.WEBHOOK_SECRET_FILE
+	try:
+		if os.path.lexists(path):
+			os.remove(path)
+		file_descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+	except OSError as error:
+		frappe.throw(f"The demo webhook secret file {path} could not be created ({type(error).__name__}). Remove it and load again.")
+	with os.fdopen(file_descriptor, "w") as file:
+		file.write(secret)
 
 
 def _past_booking(event: str, host: str, n: int, back: int, zone: str, role: str, today) -> str:

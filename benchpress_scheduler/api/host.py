@@ -18,7 +18,7 @@ from benchpress_scheduler.engine import booking as engine
 from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import slots as slots_engine
 from benchpress_scheduler.engine import tz as _tz
-from benchpress_scheduler.engine.validation import utcnow
+from benchpress_scheduler.engine.validation import HOST_PHOTO_PREFIXES, is_site_file, utcnow
 from benchpress_scheduler.jobs import outbox
 from benchpress_scheduler.permissions import _my_teams, booking_reach
 
@@ -55,16 +55,17 @@ def _host_display_names(hosts) -> dict:
 	rows = frappe.db.get_values(
 		"Scheduler Host", {"name": ("in", hosts)}, ["name", "display_name"], as_dict=True
 	)
-	return {r.name: r.display_name for r in rows}
+	return {row.name: row.display_name for row in rows}
 
 
 def _host_photos(hosts) -> dict:
-	"""{host: photo} for the hosts that have one (the same field list_hosts_for_picker returns)."""
+	"""{host: photo} for the hosts that have one of this site's files (the rule a save applies); an outside link stored
+	before that rule is not handed to the staff screens."""
 	hosts = [h for h in set(hosts) if h]
 	if not hosts:
 		return {}
 	rows = frappe.db.get_values("Scheduler Host", {"name": ("in", hosts)}, ["name", "photo"], as_dict=True)
-	return {r.name: r.photo for r in rows if r.photo}
+	return {row.name: row.photo for row in rows if row.photo and is_site_file(row.photo, HOST_PHOTO_PREFIXES)}
 
 
 # -- event types --------------------------------------------------------------------------------------
@@ -124,14 +125,18 @@ def list_event_types(scope: str = "mine"):
 
 
 def upcoming_by_event(names: list[str]) -> dict[str, int]:
-	"""Pending or confirmed bookings that have not ended, per event type (R-08)."""
+	"""Pending or confirmed bookings that have not ended, per event type (R-08), within what the caller may see
+	(`booking_reach`): a team member's own bookings on a team event type, not the team's total."""
 	if not names:
 		return {}
 	filters = reads.Filters(statuses=FUTURE_STATUSES, ended_after=utcnow(), event_types=tuple(names))
 	rows = reads.aggregate(
-		None, None, filters, lambda booking: [Count("*").as_("bookings")], group=lambda booking: [booking.event_type]
+		booking_reach(), None, filters, lambda booking: [Count("*").as_("bookings")], group=lambda booking: [booking.event_type]
 	)
-	return {row.event_type: int(row.bookings) for row in rows}
+	counts: dict[str, int] = {}
+	for row in rows:  # the branches never overlap: add up the rows of one event type
+		counts[row.event_type] = counts.get(row.event_type, 0) + int(row.bookings)
+	return counts
 
 
 def _event_full(doc) -> dict:

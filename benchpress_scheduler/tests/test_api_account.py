@@ -134,3 +134,21 @@ class TestOwnAccount(IntegrationTestCase):
 		staff = make_user("t-account-staff@example.com", ["System Manager"])
 		out = rest.call_as(staff, rest.set_value, "User", staff, {"simultaneous_sessions": 3})
 		self.assertEqual(out["simultaneous_sessions"], 3)
+
+	def test_a_user_without_a_scheduler_role_cannot_set_a_password_on_their_own_user(self):
+		plain = make_user("t-account-plain@example.com", [])
+		for values in ({"new_password": "Another-Strong-Passw0rd!"}, {"enabled": 0}, {"username": "t-account-plain-renamed"}):
+			frappe.db.savepoint("account_guard")
+			with self.assertRaises(frappe.PermissionError, msg=str(values)):
+				self.save(values, user=plain)
+			frappe.db.rollback(save_point="account_guard")
+
+	def test_a_user_without_a_scheduler_role_can_still_change_their_name(self):
+		plain = make_user("t-account-plain@example.com", [])
+		out = self.save({"first_name": "Renamed", "time_zone": "Europe/London"}, user=plain)
+		self.assertEqual((out["first_name"], out["time_zone"]), ("Renamed", "Europe/London"))
+
+	def test_a_system_manager_is_not_locked(self):
+		staff = make_user("t-account-staff@example.com", ["System Manager"])
+		out = rest.call_as(staff, rest.set_value, "User", staff, {"username": "t-account-staff-name"})
+		self.assertEqual(out["username"], "t-account-staff-name")

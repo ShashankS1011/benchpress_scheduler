@@ -33,7 +33,7 @@ from benchpress_scheduler.engine import booking as engine
 from benchpress_scheduler.engine import ratelimit
 from benchpress_scheduler.engine import slots as _slots
 from benchpress_scheduler.engine import tz as _tz
-from benchpress_scheduler.engine.validation import get_json_field, known_zone, utcnow
+from benchpress_scheduler.engine.validation import get_json_field, known_zone, site_photo, utcnow
 from benchpress_scheduler.notify import ics
 from benchpress_scheduler.permissions import _my_host, _my_teams
 
@@ -151,14 +151,8 @@ def _unknown_token(scope: str, token: str, limit: int) -> None:
 	_not_found()
 
 
-def _clean_photo(value) -> str:
-	"""Only a public file path leaves the server; a private file would 403 for a guest anyway."""
-	value = str(value or "")
-	return value if value.startswith(("/files/", "/assets/benchpress_scheduler/demo/")) else ""
-
-
 def _host_card(row) -> dict:
-	return {"display_name": row.display_name or "", "photo": _clean_photo(row.photo)}
+	return {"display_name": row.display_name or "", "photo": site_photo(row.photo)}
 
 
 # --------------------------------------------------------------------------------------- resolution
@@ -287,7 +281,7 @@ def get_public_page(event_ref: str, preview: int = 0):
 	if kind == "host":
 		who = {"host": {**_host_card(owner), "bio": (owner.bio or "")[:1000]}}
 	else:
-		who = {"team": {"display_name": owner.title or "", "title": owner.title or "", "logo": _clean_photo(owner.logo)}}
+		who = {"team": {"display_name": owner.title or "", "title": owner.title or "", "logo": site_photo(owner.logo)}}
 	return {
 		**who,
 		"event": {
@@ -333,6 +327,8 @@ def get_slots(event_ref: str, month: str, reschedule_token: str = "", preview: i
 		# R-08: a booking can be moved even after its event type or host was switched off, so the event comes from
 		# the booking, not from the public page (which answers "not found" for those)
 		own = engine.get_by_token(reschedule_token)
+		if own and not (own.status in engine.ACTIVE and own.end_utc > utcnow()):
+			own = None  # a cancelled or ended booking cannot be moved, so its token lists no times (as can_reschedule)
 		ev = frappe.get_doc(EVENT, own.event_type) if own else None
 		if not ev or ev.route_key != event_ref:
 			_unknown_token("public.get_slots", reschedule_token, 60)
@@ -413,14 +409,15 @@ def _fake_success(ev, owner, start: str, tz: str, name: str) -> dict:
 
 
 def _existing_seat(ev, start, email) -> str | None:
-	"""The active seat this email already holds in this group session, if any."""
+	"""The active seat this email already holds in this group session, if any. None when the session is full, so a
+	full session answers SLOT_TAKEN to a seat holder as it does to anybody else."""
 	if ev.kind != "Group":
 		return None
 	try:
 		begin = datetime.strptime(start, "%Y-%m-%dT%H:%M:%SZ")
 	except (TypeError, ValueError):
 		return None
-	return frappe.db.get_value(
+	seat = frappe.db.get_value(
 		"Scheduler Booking",
 		{
 			"event_type": ev.name,
@@ -431,17 +428,30 @@ def _existing_seat(ev, start, email) -> str | None:
 		},
 		"name",
 	)
+	if not seat:
+		return None
+	taken = frappe.db.count(
+		"Scheduler Booking", {"session_key": engine.session_key_for(ev.name, begin), "status": ("in", list(engine.ACTIVE))}
+	)
+	return seat if taken < int(ev.seats or 0) else None
 
 
-def _seat_answer(seat: str, tz: str) -> dict:
-	"""SEC-11: the answer to "book a seat" for an email that already holds one. It has the shape of a new booking
-	(the session's own public details, a fresh uid and token, an .ics) so the caller cannot tell whether that email is
-	registered. Nothing is stored and no mail is sent; the seat holder keeps their own link."""
+def _seat_answer(ev, seat: str, tz: str) -> dict:
+	"""SEC-11: the answer to "book a seat" for an email that already holds one. It is what a new booking of this event
+	would get (status from the event's approval rule, the session's shared link only when a new seat would be confirmed,
+	one seat fewer left), with a fresh uid and token and an .ics, so the caller cannot tell whether that email is
+	registered or learn the holder's status. Nothing is stored and no mail is sent; the seat holder keeps their own
+	link. The token opens nothing, which still tells a seat holder from a new address (residual risk, THREAT-MODEL)."""
 	doc = frappe.get_doc("Scheduler Booking", seat)
 	uid = "bk_" + frappe.generate_hash(length=24)
-	view = {**engine.public_view(doc), "uid": uid, "invitee_tz": tz if known_zone(tz) else "UTC"}
+	status = "Pending" if ev.requires_confirmation else "Confirmed"
+	view = {**engine.public_view(doc), "uid": uid, "invitee_tz": tz if known_zone(tz) else "UTC", "status": status}
+	if status == "Pending":
+		view["join_url"] = ""
+	if "seats_left" in view:
+		view["seats_left"] = max(view["seats_left"] - 1, 0)
 	stand_in = frappe._dict(
-		status=doc.status, start_utc=doc.start_utc, end_utc=doc.end_utc, ics_uid=uid, booking_uid=uid, created_at_utc=utcnow(), sequence=0
+		status=status, start_utc=doc.start_utc, end_utc=doc.end_utc, ics_uid=uid, booking_uid=uid, created_at_utc=utcnow(), sequence=0
 	)
 	return {"booking": view, "manage_token": secrets.token_urlsafe(32), "ics": ics.for_browser(stand_in, view), "replayed": False}
 
@@ -481,7 +491,9 @@ def _validate_create(start, name, email, tz, answers, consent, idempotency_key, 
 
 def _spam_checks(ev, event_ref: str, email: str, form_stamp, captcha) -> None:
 	"""SEC-04, after the fields are valid and before anything is stored. Cheap checks first; the Turnstile call comes
-	before any counter, so nobody can use up a stranger's per-email allowance without passing it."""
+	before any counter, so with Turnstile configured nobody can use up a stranger's per-email allowance without
+	passing it. Without keys (development) anybody can, and the email is never verified: production must run
+	Turnstile (THREAT-MODEL, residual risks)."""
 	age = antispam.stamp_age(form_stamp, event_ref)
 	if age is not None and age < antispam.MIN_FILL_SECONDS:
 		invalid(frappe._("That was very quick. Please check your details and book again."), [])
@@ -521,7 +533,7 @@ def create_booking(
 	_spam_checks(ev, event_ref, email, form_stamp, captcha)
 	seat = _existing_seat(ev, start, email)
 	if seat and not frappe.db.exists("Scheduler Booking", {"idempotency_key": idempotency_key}):  # a retry replays
-		return _seat_answer(seat, tz)
+		return _seat_answer(ev, seat, tz)
 	try:
 		result = engine.create(
 			ev,
@@ -543,7 +555,7 @@ def create_booking(
 			raise
 		frappe.clear_last_message()
 		frappe.local.response.pop("sched_error", None)
-		return _seat_answer(seat, tz)
+		return _seat_answer(ev, seat, tz)
 	return _booking_answer(result)
 
 

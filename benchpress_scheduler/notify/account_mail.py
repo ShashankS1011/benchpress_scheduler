@@ -46,10 +46,12 @@ def welcome_subject() -> str:
 	return frappe._("Your {0} account is ready").format(_org_name())
 
 
-def sync_app_name() -> None:
-	"""Website Settings app_name = the organisation name (Frappe's email subjects and its default page titles)."""
+def sync_app_name(organisation_name: str | None = None) -> None:
+	"""Website Settings app_name = the organisation name (Frappe's email subjects and its default page titles).
+	``Document.on_update`` runs before Frappe clears the document cache, so a Branding save passes its own new name;
+	reading the cached record there would give the old one."""
 	try:
-		name = _org_name()
+		name = organisation_name or _org_name()
 		if frappe.db.get_single_value("Website Settings", "app_name") != name:
 			frappe.db.set_single_value("Website Settings", "app_name", name)
 			frappe.clear_cache(doctype="Website Settings")

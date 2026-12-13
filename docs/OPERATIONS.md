@@ -103,7 +103,9 @@ stay, without those roles. Take a backup first if you may want the data back.
   10 an hour per IP. One address receives at most 10 booking mails that a guest caused (confirmations, requests,
   reschedules) in 24 hours; after that, those mails are skipped and the job log says why. Host mails are not limited.
   `scheduler_rl_multiplier` scales these numbers too.
-- **Optional bot check (Cloudflare Turnstile).** Off by default. To turn it on, create a Turnstile widget for your
+- **Bot check (Cloudflare Turnstile): turn it on in production.** Off by default. Bookings are accepted without
+  verifying the booker's email address, so without the check a script can use up the per-address booking limit of
+  someone else's address and learn whether an address already has bookings. To turn it on, create a Turnstile widget for your
   domain in Cloudflare, then as a System Manager open Settings › System, "Bot check", and enter the
   site key and the secret key. The booking form then shows the check and every booking is verified with Cloudflare
   before anything is stored. If Cloudflare cannot be reached, bookings are refused until it can (fail closed). **Turn off the

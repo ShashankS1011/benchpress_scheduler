@@ -40,7 +40,7 @@ from benchpress_scheduler.engine import slots as _slots
 from benchpress_scheduler.engine import tokens as _tokens
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.limits import ACTIVE, window_last_date
-from benchpress_scheduler.engine.validation import get_json_field, known_zone, plain, strip_markup, utcnow
+from benchpress_scheduler.engine.validation import get_json_field, known_zone, plain, site_photo, strip_markup, utcnow
 from benchpress_scheduler.integrations import jitsi
 from benchpress_scheduler.integrations.base import log_error_redacted
 from benchpress_scheduler.integrations.locks import check_lock_held
@@ -921,7 +921,7 @@ def public_view(booking, *, now: datetime | None = None) -> dict:
 	cards = {name: {"display_name": "", "photo": ""} for name in names}
 	if names:
 		for row in frappe.get_all(HOST, filters={"name": ("in", names)}, fields=["name", "display_name", "photo"]):
-			cards[row.name] = {"display_name": row.display_name or "", "photo": row.photo or ""}
+			cards[row.name] = {"display_name": row.display_name or "", "photo": site_photo(row.photo)}
 	hosts = [cards[name] for name in names]
 	active = doc.status in ACTIVE and doc.end_utc > now
 	view = {
