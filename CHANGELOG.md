@@ -4,7 +4,7 @@ All notable changes to Benchpress Scheduler are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.0] - not tagged yet
+## [0.3.0] - 2026-12-13
 
 A new look for every screen and every booking email, the steps an admin does first said plainly in the app and in
 the docs, Settings in one dialog, guided tours, and assignment rules for round robin. Booking links, email links and
@@ -415,7 +415,7 @@ First public release.
 - Integrations: Google Calendar, Meet and Gmail; Zoho CRM, Calendar and Meeting; Jitsi; signed webhooks; an
   activity log.
 
-[0.3.0]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.2.1...HEAD
+[0.3.0]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Venkateshvenki404224/benchpress_scheduler/releases/tag/v0.1.0

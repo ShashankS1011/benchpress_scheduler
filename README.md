@@ -179,6 +179,7 @@ Before going live, set the site's public address (`host_name`), outgoing mail, a
 | Benchpress Scheduler | Frappe | Python | MariaDB | Node (build only) |
 | :-- | :-- | :-- | :-- | :-- |
 | `main` | version-16, 16.50 or later | 3.14 | 11.8 | 24 |
+| `0.3.0` | version-16, 16.50 or later | 3.14 | 11.8 | 24 |
 | `0.2.1` | version-16 | 3.14 | 11.8 | 24 |
 | `0.2.0` | version-16 | 3.14 | 11.8 | 24 |
 | `0.1.0` | version-16 | 3.14 | 11.8 | 24 |
