@@ -71,6 +71,17 @@ describe('sign in', () => {
     expect(errorOf(field(w, 'login-email'))).toContain('Enter an email like name@company.com.')
   })
 
+  it('the Administrator signs in by name: Frappe finds users by name, and that name is not an email', async () => {
+    call.mockResolvedValueOnce({ status: 200, json: { message: 'Logged In', home_page: '/app' } })
+    const w = show(SignIn)
+    await w.get('[data-testid=login-email]').setValue(' administrator ')
+    await w.get('[data-testid=login-password]').setValue('right')
+    await w.get('[data-testid=login-form]').trigger('submit')
+    await flushPromises()
+    expect(call).toHaveBeenCalledWith('login', { usr: 'administrator', pwd: 'right' })
+    expect(w.get('h1').text()).toBe('Signed in')
+  })
+
   it('a wrong password: one alert, the password text selected; the button is busy while it waits', async () => {
     let answer: (v: unknown) => void = () => {}
     call.mockReturnValueOnce(new Promise((r) => (answer = r)))
