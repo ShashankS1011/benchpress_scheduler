@@ -28,9 +28,9 @@ const router = useRouter()
 const STEPS: Record<string, { label: string; to?: string; open?: string; action?: 'copy' }> = {
   profile: { label: 'Set up your profile', to: '/settings', open: 'Open Settings' },
   availability: { label: 'Set your weekly hours', to: '/availability', open: 'Open Availability' },
+  calendar: { label: 'Connect your Google Calendar', to: '/integrations', open: 'Open Integrations' },
   event_type: { label: 'Create an event type', to: '/event-types', open: 'Open Event types' },
   share: { label: 'Share your link', action: 'copy' },
-  calendar: { label: 'Connect your calendar', to: '/integrations', open: 'Open Integrations' },
 }
 const alias: Record<string, string> = { hours: 'availability', link: 'share', share_link: 'share', integration: 'calendar', connect_calendar: 'calendar' }
 
