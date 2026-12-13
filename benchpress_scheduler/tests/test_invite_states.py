@@ -13,12 +13,12 @@ Users t19i.* are made in setUpClass and removed in tearDownClass; invitations ar
 back. Mail is muted (frappe.flags.mute_emails). The resend counters live in Redis: cleared before and after each test."""
 
 import re
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
 from frappe.core.api.user_invitation import get_pending_invitations, invite_by_email
 from frappe.tests import IntegrationTestCase
+from werkzeug.test import EnvironBuilder
 
 from benchpress_scheduler import invites
 from benchpress_scheduler.api import _setup
@@ -100,6 +100,8 @@ class TestInvitations(IntegrationTestCase):
 		self._patches = [
 			patch.dict(frappe.flags, {"mute_emails": True}),
 			patch.object(_setup, "email_ready", return_value=True),
+			# links in the mail come from the request when the site sets no host_name, as on CI
+			patch.dict(frappe.local.conf, {"host_name": None, "hostname": None}),
 		]
 		for p in self._patches:
 			p.start()
@@ -142,7 +144,7 @@ class TestInvitations(IntegrationTestCase):
 		return self.post(user, invites.invite_by_email, emails=email, roles=["Scheduler Host"], redirect_to_path="/scheduler", app_name=APP)
 
 	def post(self, user, fn, **args):
-		frappe.local.request = SimpleNamespace(method="POST", path="/api/method/x")
+		frappe.local.request = EnvironBuilder(method="POST", path="/api/method/x", base_url="http://scheduler.localhost").get_request()
 		frappe.local.form_dict = frappe._dict(args)
 		try:
 			return rest.status_of(user, fn, **args)
