@@ -3,7 +3,7 @@ name = "benchpress_scheduler"
 authors = [
     { name = "Venkatesh", email = "venkateshvenki404224@gmail.com"}
 ]
-description = "Scheduling for meetings and appointments: event types, availability, public booking pages, calendar and CRM integrations."
+description = "Scheduling for meetings and appointments: event types, availability, public booking pages, calendar integrations and webhooks."
 requires-python = ">=3.14"
 readme = "README.md"
 dynamic = ["version"]

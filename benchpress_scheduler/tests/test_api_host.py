@@ -210,7 +210,7 @@ class TestApiHost(IntegrationTestCase):
 			({"reminders": [{"minutes_before": 60, "recipient": "Both"}] * 2}, "reminders"),
 			({"location_type": "Custom link", "location_value": "http://insecure.example.com"}, "location_value"),
 			({"location_type": "Google Meet"}, "location_type"),
-			({"location_type": "Zoho Meeting"}, "location_type"),
+			({"location_type": "Teams meeting"}, "location_type"),
 		]
 		for extra, field in bad:
 			self.assertIn(field, rest.fields_of(self, A, self._make, **extra), str(extra)[:60])

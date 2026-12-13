@@ -37,7 +37,7 @@ ALLOWED_BY_WHO = {
 	"guest": {p: True for p in PERSONAS},
 	"HA": {"guest": False, "nobody": False, "host_a": True, "host_b": True, "manager": True, "admin": True, "sysmgr": True},
 	"A": {"guest": False, "nobody": False, "host_a": False, "host_b": False, "manager": False, "admin": True, "sysmgr": True},
-	# SEC-01: the Google and Zoho client keys are System Manager only
+	# SEC-01: the Google client keys are System Manager only
 	"SM": {"guest": False, "nobody": False, "host_a": False, "host_b": False, "manager": False, "admin": False, "sysmgr": True},
 }
 ALL_DOCTYPES = [
@@ -45,9 +45,9 @@ ALL_DOCTYPES = [
 	"Scheduler Date Override", "Scheduler Team", "Scheduler Team Member", "Scheduler Event Type", "Scheduler Event Host",
 	"Scheduler Event Question", "Scheduler Event Reminder", "Scheduler Booking", "Scheduler Booking Host",
 	"Scheduler Booking Reminder", "Scheduler Connection", "Scheduler Connection Calendar",
-	"Scheduler Job", "Scheduler Webhook", "Scheduler Webhook Event", "Scheduler Integration Settings",
+	"Scheduler Job", "Scheduler Webhook", "Scheduler Webhook Event",
 ]
-SINGLES = ("Scheduler Settings", "Scheduler Branding", "Scheduler Integration Settings")
+SINGLES = ("Scheduler Settings", "Scheduler Branding")
 STUBS_SKIPPED: set[str] = set()
 
 

@@ -14,10 +14,9 @@ import responses
 
 from benchpress_scheduler.api import integrations as api
 from benchpress_scheduler.engine.validation import utcnow
-from benchpress_scheduler.integrations import busy, google, state, zoho_oauth
+from benchpress_scheduler.integrations import busy, google, state
 from benchpress_scheduler.jobs import runner
 from benchpress_scheduler.tests import test_int_google as g
-from benchpress_scheduler.tests import test_int_zoho_oauth as z
 from benchpress_scheduler.tests.fixtures.local_server import LocalServer
 from benchpress_scheduler.tests.test_doctypes import make_user
 
@@ -25,8 +24,6 @@ HOST = g.HOST_USER
 HOST2 = g.HOST_USER2
 ADMIN = g.ADMIN
 FORBIDDEN_KEY = re.compile(r"secret|token|refresh", re.I)
-ZOHO_LEADS = "https://www.zohoapis.com/crm/v7/settings/modules/Leads"
-ZOHO_TOKEN = "https://accounts.zoho.com/oauth/v2/token"
 
 
 def keys(obj, path=""):
@@ -52,24 +49,7 @@ def texts(obj):
 
 
 class Case(g.GoogleCase):
-	"""Google helpers from T-21 plus the Zoho ones from T-20, one clean slate per test."""
-
-	def reset(self):
-		z.ZohoCase.wipe_zoho()
-		super().reset()
-
-	def zoho_connect(self, scope="workspace", user=None, verified=True):
-		zoho_oauth.save_client("com", z.CLIENT_ID, z.CLIENT_SECRET_VALUE)
-		body = z.fx("token_code_com")
-		name = zoho_oauth.save_connection(
-			scope, user,
-			{"dc": "com", "api_domain": body["api_domain"], "access_token": body["access_token"],
-			 "refresh_token": body["refresh_token"], "expires_at_utc": utcnow() + timedelta(hours=1)},
-		)
-		frappe.db.commit()  # nosemgrep
-		if verified:
-			zoho_oauth.mark_verified(name, "Demo Zoho User")
-		return name
+	"""Google helpers from T-21, one clean slate per test."""
 
 	def card(self, provider, scope):
 		for c in api.get_cards()["cards"]:
@@ -79,12 +59,11 @@ class Case(g.GoogleCase):
 
 
 class TestGetCards(Case):
-	def test_without_credentials_google_and_zoho_are_not_configured_jitsi_ready_and_connected_appears_nowhere(self):
+	def test_without_credentials_google_is_not_configured_jitsi_ready_and_connected_appears_nowhere(self):
 		self.as_user(ADMIN)
 		out = api.get_cards()
 		by = {(c["provider"], c.get("scope")): c for c in out["cards"]}
 		self.assertEqual(by[("google", "workspace")]["state"], "not_configured")
-		self.assertEqual(by[("zoho", "workspace")]["state"], "not_configured")
 		self.assertEqual(by[("jitsi", "workspace")]["state"], "ready")
 		self.assertEqual(by[("webhooks", "workspace")]["count"], frappe.db.count("Scheduler Webhook"))
 		blob = json.dumps(out)
@@ -95,7 +74,7 @@ class TestGetCards(Case):
 	def test_host_gets_own_cards_and_no_webhooks_card(self):
 		self.as_user(HOST)
 		providers = [(c["provider"], c.get("scope")) for c in api.get_cards()["cards"]]
-		self.assertEqual(sorted(providers), [("google", "host"), ("jitsi", "host"), ("zoho", "host")])
+		self.assertEqual(sorted(providers), [("google", "host"), ("jitsi", "host")])
 
 	def test_guest_and_unrelated_user_are_refused(self):
 		frappe.set_user("Guest")
@@ -126,7 +105,6 @@ class TestStates(Case):
 
 	def test_not_configured(self):
 		self.assertEqual(state.connection_state("Google", "Host", HOST)["state"], "not_configured")
-		self.assertEqual(state.connection_state("Zoho", "Workspace")["state"], "not_configured")
 
 	def test_not_connected_client_but_no_tokens(self):
 		self.set_client()
@@ -186,18 +164,6 @@ class TestTestConnection(Case):
 		self.assertNotIn("FAKE-GOOGLE-CLIENT-SECRET", json.dumps(card))
 
 	@responses.activate
-	def test_zoho_wrong_secret_is_an_error_with_the_providers_message(self):
-		name = self.zoho_connect(verified=False)
-		frappe.db.set_value("Scheduler Connection", name, "expires_at_utc", utcnow() - timedelta(minutes=5))
-		frappe.db.commit()  # nosemgrep
-		responses.add(responses.POST, ZOHO_TOKEN, status=400, json={"error": "invalid_client", "error_description": "client secret is wrong"})
-		self.as_user(ADMIN)
-		card = api.test_connection("zoho", "workspace")
-		self.assertEqual(card["state"], "error")
-		self.assertTrue(card["reason"])
-		self.assertNotEqual(card["state"], "connected")
-
-	@responses.activate
 	def test_google_good_answer_is_connected(self):
 		self.connect(verified=False)
 		responses.add(responses.GET, g.API + "/calendars/primary/events", json=g.fx("events_list"))
@@ -206,9 +172,8 @@ class TestTestConnection(Case):
 
 	def test_the_workspace_scope_needs_an_admin(self):
 		self.as_user(HOST)
-		for provider in ("google", "zoho"):
-			with self.assertRaises(frappe.PermissionError):
-				api.test_connection(provider, "workspace")
+		with self.assertRaises(frappe.PermissionError):
+			api.test_connection("google", "workspace")
 
 
 class TestDisconnect(Case):
@@ -232,30 +197,17 @@ class TestDisconnect(Case):
 		api.disconnect("google", "host")
 		self.assertEqual(len(responses.calls), calls)
 
-	@responses.activate
-	def test_zoho_disconnect_deletes_every_token(self):
-		name = self.zoho_connect()
-		responses.add(responses.POST, "https://accounts.zoho.com/oauth/v2/token/revoke", json={"status": "success"})
-		self.as_user(ADMIN)
-		self.assertEqual(api.disconnect("zoho", "workspace")["state"], "not_connected")
-		self.assertEqual(frappe.db.count("__Auth", {"doctype": "Scheduler Connection", "name": name}), 0)
-		calls = len(responses.calls)
-		api.test_connection("zoho", "workspace")
-		self.assertEqual(len(responses.calls), calls)
-
 
 class TestLocationOptions(Case):
 	def options(self, user):
 		self.as_user(user)
 		return {o["type"]: o for o in api.get_location_options()}
 
-	def test_meet_and_zoho_meeting_say_connect_first_until_connected(self):
+	def test_meet_says_connect_first_until_connected(self):
 		self.set_client()
-		zoho_oauth.save_client("com", z.CLIENT_ID, z.CLIENT_SECRET_VALUE)
 		frappe.db.commit()  # nosemgrep
 		opts = self.options(HOST)
-		for t in ("Google Meet", "Zoho Meeting"):
-			self.assertEqual((opts[t]["selectable"], opts[t]["reason"]), (False, "connect_first"), t)
+		self.assertEqual((opts["Google Meet"]["selectable"], opts["Google Meet"]["reason"]), (False, "connect_first"))
 		for t in ("Jitsi", "Custom link", "Phone", "In person"):
 			self.assertTrue(opts[t]["selectable"])
 
@@ -449,21 +401,14 @@ class TestNoSecretsAnywhere(Case):
 		return [
 			("get_cards", {}), ("get_location_options", {}), ("get_mail_state", {}),
 			("list_jobs", {}), ("list_webhooks", {}),
-			("save_crm_settings", {"settings": {"crm_lead_source": "Benchpress Scheduler"}}),
 			("test_connection", {"provider": "google", "scope": "host"}),
-			("test_connection", {"provider": "zoho", "scope": "workspace"}),
-			("disconnect", {"provider": "zoho", "scope": "workspace"}),
 			("set_calendar_selection", {"provider": "google", "calendars": ["primary"]}),
 		]
 
 	@responses.activate
 	def test_no_key_and_no_value_holds_a_secret(self):
 		self.connect(user=HOST)
-		self.zoho_connect()
 		responses.add(responses.GET, g.API + "/calendars/primary/events", json=g.fx("events_list"))
-		responses.add(responses.GET, ZOHO_LEADS, json=z.fx("module_leads"))
-		responses.add(responses.GET, "https://www.zohoapis.com/crm/v7/users", json=z.fx("users_current"))
-		responses.add(responses.POST, "https://accounts.zoho.com/oauth/v2/token/revoke", json={})
 		seen = 0
 		for user in (ADMIN, HOST, "Administrator"):
 			frappe.set_user(user)
@@ -486,16 +431,13 @@ class TestNoSecretsAnywhere(Case):
 		"""The save methods answer with a card (no secret). Only a new webhook shows its secret, once, under `secret`.
 		The client keys are saved by a System Manager (SEC-01); the webhook by the admin."""
 		self.as_user(g.STAFF)
-		for out in (
-			api.save_google_client(g.CLIENT_ID, g.CLIENT_SECRET_VALUE),
-			api.save_zoho_client("com", z.CLIENT_ID, z.CLIENT_SECRET_VALUE),
-		):
-			for key in keys(out):
-				self.assertIsNone(FORBIDDEN_KEY.search(key.rsplit(".", 1)[-1]), key)
-			blob = json.dumps(out)
-			# the public client_id may appear on a card; no secret value or token marker may
-			for secret in (g.CLIENT_SECRET_VALUE, z.CLIENT_SECRET_VALUE, "FAKE-ACCESS", "FAKE-REFRESH", "FAKE-GOOGLE-CLIENT-SECRET", "FAKE-CLIENT-SECRET"):
-				self.assertNotIn(secret, blob)
+		out = api.save_google_client(g.CLIENT_ID, g.CLIENT_SECRET_VALUE)
+		for key in keys(out):
+			self.assertIsNone(FORBIDDEN_KEY.search(key.rsplit(".", 1)[-1]), key)
+		blob = json.dumps(out)
+		# the public client_id may appear on a card; no secret value or token marker may
+		for secret in (g.CLIENT_SECRET_VALUE, "FAKE-ACCESS", "FAKE-REFRESH", "FAKE-GOOGLE-CLIENT-SECRET", "FAKE-CLIENT-SECRET"):
+			self.assertNotIn(secret, blob)
 		self.as_user(ADMIN)
 		with LocalServer() as server:
 			created = api.save_webhook({"url": f"http://127.0.0.1:{server.port}/t22-keys", "events": ["booking.created"]})

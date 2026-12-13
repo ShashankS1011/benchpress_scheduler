@@ -17,3 +17,4 @@ benchpress_scheduler.patches.activity_log_in_log_settings
 benchpress_scheduler.patches.booking_mail_redacted_by_frappe
 benchpress_scheduler.patches.google_tokens_to_token_cache
 benchpress_scheduler.patches.oauth_self_registration_off
+benchpress_scheduler.patches.remove_zoho

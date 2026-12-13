@@ -7,7 +7,6 @@ import responses
 from benchpress_scheduler.integrations import base
 from benchpress_scheduler.integrations.base import (
 	CalendarAdapter,
-	CrmAdapter,
 	MeetingAdapter,
 	ProviderError,
 	WebhookSink,
@@ -23,7 +22,6 @@ class TestInterfaces(unittest.TestCase):
 		for proto, names in (
 			(CalendarAdapter, ("freebusy", "create_event", "update_event", "cancel_event")),
 			(MeetingAdapter, ("create_meeting", "delete_meeting")),
-			(CrmAdapter, ("upsert", "field_names")),
 			(WebhookSink, ("deliver",)),
 		):
 			for n in names:
@@ -70,7 +68,7 @@ class TestRedact(unittest.TestCase):
 	def test_text_forms(self):
 		samples = [
 			f"Authorization: Bearer {FAKE_TOKEN}",
-			f"authorization=Zoho-oauthtoken {FAKE_TOKEN}",
+			f"authorization=Basic {FAKE_TOKEN}",
 			f"GET /cb?code={FAKE_TOKEN}&state=abc",
 			f'{{"access_token": "{FAKE_TOKEN}", "expires_in": 3600}}',
 			f"refresh_token={FAKE_TOKEN}",
@@ -85,7 +83,7 @@ class TestRedact(unittest.TestCase):
 				self.assertNotIn(FAKE_TOKEN, redact(s))
 
 	def test_shapes_without_a_key(self):
-		for s in ("ya29.A0ARrdaM-FAKEFAKEFAKE", "1//0gFAKEFAKEFAKEFAKEFAKEFAKE", "1000." + "a" * 32 + "." + "b" * 32):
+		for s in ("ya29.A0ARrdaM-FAKEFAKEFAKE", "1//0gFAKEFAKEFAKEFAKEFAKEFAKE"):
 			self.assertNotIn(s, redact(f"failed with {s} today"))
 
 	def test_ordinary_text_unchanged(self):

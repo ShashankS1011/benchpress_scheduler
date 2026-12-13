@@ -13,7 +13,7 @@ import frappe
 
 from benchpress_scheduler.api._common import email_ready, is_admin, is_system_manager
 from benchpress_scheduler.invites import APP_NAME
-from benchpress_scheduler.integrations.state import google_client_configured, zoho_client_configured
+from benchpress_scheduler.integrations.state import google_client_configured
 from benchpress_scheduler.jobs.health import failed_mail
 
 # The step order is fixed (plan §2.2): email, integrations, branding, people, teams.
@@ -22,7 +22,7 @@ STEP_KEYS = ("email", "integrations", "branding", "people", "teams")
 BY_VALUES = ("system_manager", "scheduler_admin")
 # The gaps a caller can be waiting on (plan §3.1).
 WAITING_KEYS = ("email", "calendar_keys", "mail_failed")
-# Who fixes each gap: the email account and the Google/Zoho keys are Benchpress staff's (Settings > Email, Integrations keys);
+# Who fixes each gap: the email account and the Google keys are Benchpress staff's (Settings > Email, Integrations keys);
 # failed booking mail is retried by a Scheduler admin from the Activity log once the account works.
 WAITING_BY = {"email": "system_manager", "calendar_keys": "system_manager", "mail_failed": "scheduler_admin"}
 # Branding counts as done when the name is no longer the default or a logo is set; the colour is ignored (D-27).
@@ -83,12 +83,12 @@ def setup_state() -> dict:
 	"""`host.get_setup_state` (plan §3.1, rules §2.2). Computed on every call, read-only; the caller's role was
 	checked by the whitelisted wrapper. `workspace` only for an admin. No admin is named or counted (D-30)."""
 	email = email_ready()
-	google, zoho = google_client_configured(), zoho_client_configured()
+	google = google_client_configured()
 
 	gaps = []
 	if not email:
 		gaps.append("email")
-	if not (google or zoho):
+	if not google:
 		gaps.append("calendar_keys")
 	host = _my_host()
 	if host and failed_mail(host):
@@ -104,8 +104,8 @@ def setup_state() -> dict:
 	steps = [
 		{"key": "email", "done": email, "required": True, "by": "system_manager", "can_do": staff,
 		 "detail": {"account": _email_account() if email else ""}},
-		{"key": "integrations", "done": google or zoho, "required": False, "by": "system_manager", "can_do": staff,
-		 "detail": {"google": google, "zoho": zoho}},
+		{"key": "integrations", "done": google, "required": False, "by": "system_manager", "can_do": staff,
+		 "detail": {"google": google}},
 		{"key": "branding", "done": _branding_done(), "required": True, "by": "scheduler_admin", "can_do": True,
 		 "detail": {}},
 		{"key": "people", "done": people["hosts"] > 0, "required": True, "by": "scheduler_admin", "can_do": True,

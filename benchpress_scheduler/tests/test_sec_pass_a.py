@@ -2,7 +2,7 @@
 
 Run: bench --site <site> run-tests --app benchpress_scheduler --module benchpress_scheduler.tests.test_sec_pass_a
 The findings with a world of users and bookings are tested next to the code they change (test_api_host,
-test_qa_demo, test_int_google, test_int_zoho_oauth, test_int_webhooks, test_api_public, test_int_mail)."""
+test_qa_demo, test_int_google, test_int_webhooks, test_api_public, test_int_mail)."""
 
 import re
 from pathlib import Path

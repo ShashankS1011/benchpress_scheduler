@@ -599,12 +599,12 @@ class BookingCase(IntegrationTestCase):
 		self.assertTrue(view["can_cancel"])
 		self.assertNotIn("invitee_email", view)
 		eng.set_join_url(r.booking.name, "https://meet.google.com/abc-defg-hij", "Ready")
-		eng.set_external(r.booking.name, "zoho_lead", "123")
+		eng.set_external(r.booking.name, "meet_event", "123")
 		eng.set_calendar_event(r.booking.name, self.host.name, "google", "evt1")
 		frappe.db.commit()  # nosemgrep
 		b = frappe.get_doc("Scheduler Booking", r.booking.name)
 		self.assertEqual((b.join_url, b.conference_state), ("https://meet.google.com/abc-defg-hij", "Ready"))
-		self.assertIn("zoho_lead", b.external)
+		self.assertIn("meet_event", b.external)
 		self.assertEqual(b.hosts[0].calendar_event_id, "evt1")
 		with self.assertRaises(ValueError):
 			eng.set_join_url(r.booking.name, "javascript:alert(1)")

@@ -29,7 +29,6 @@ NEW_DOCTYPES = [
 	"Scheduler Connection Calendar",
 	"Scheduler Webhook",
 	"Scheduler Webhook Event",
-	"Scheduler Integration Settings",
 ]
 
 
@@ -105,10 +104,9 @@ class JobCase(IntegrationTestCase):
 
 	def reset(self):
 		frappe.db.rollback()
-		for kind in ("mail", "webhook", "calendar", "meeting", "crm"):
+		for kind in ("mail", "webhook", "calendar", "meeting"):
 			runner.register(kind, None, None)
-			for p in ("Google", "Zoho"):
-				runner.register(kind, p, None)
+			runner.register(kind, "Google", None)
 		for n in frappe.get_all("Scheduler Job", filters={"booking": self.booking.name}, pluck="name"):
 			frappe.delete_doc("Scheduler Job", n, force=True, ignore_permissions=True)
 		for n in frappe.get_all("Scheduler Webhook", filters={"url": ("like", "%t11-%")}, pluck="name"):
@@ -148,8 +146,9 @@ class TestDoctypes(JobCase):
 			for f in frappe.get_meta(name).fields:
 				if re.search(r"token|secret|password|handoff", f.fieldname) and f.fieldtype in ("Data", "Small Text", "Text", "Long Text", "Code", "JSON", "Password"):
 					self.assertEqual(f.fieldtype, "Password", f"{name}.{f.fieldname}")
-		self.assertEqual(frappe.get_meta("Scheduler Connection").get_field("refresh_token").fieldtype, "Password")
-		self.assertEqual(frappe.get_meta("Scheduler Connection").get_field("access_token").fieldtype, "Password")
+		# Google tokens live in the Token Cache of the calendar Connected App, never on the connection row
+		self.assertIsNone(frappe.get_meta("Scheduler Connection").get_field("refresh_token"))
+		self.assertIsNone(frappe.get_meta("Scheduler Connection").get_field("access_token"))
 
 	def test_job_idempotency_key_is_unique_and_the_composite_index_exists(self):
 		self.assertTrue(frappe.get_meta("Scheduler Job").get_field("idempotency_key").unique)
@@ -157,7 +156,7 @@ class TestDoctypes(JobCase):
 		self.assertEqual(len(idx), 2)
 
 	def test_no_role_but_system_manager_has_rights(self):
-		for name in ("Scheduler Job", "Scheduler Connection", "Scheduler Webhook", "Scheduler Integration Settings"):
+		for name in ("Scheduler Job", "Scheduler Connection", "Scheduler Webhook"):
 			roles = {p.role for p in frappe.get_meta(name).permissions}
 			self.assertEqual(roles, {"System Manager"}, name)
 
@@ -259,7 +258,7 @@ class TestOutbox(JobCase):
 		names = self.plan_committed("created", TOKEN)
 		rows = frappe.get_all("Scheduler Job", filters={"name": ["in", names]}, fields=["kind", "provider", "host"])
 		kinds = sorted(r.kind for r in rows)
-		self.assertEqual(kinds, ["calendar", "crm", "mail", "mail"])  # invitee + one host; no webhook, Jitsi needs no job
+		self.assertEqual(kinds, ["calendar", "mail", "mail"])  # invitee + one host; no webhook, Jitsi needs no job
 
 	def test_commit_enqueues_every_job_once(self):
 		names = self.plan_committed("created")
@@ -330,7 +329,7 @@ class TestOutbox(JobCase):
 
 
 class TestRunner(JobCase):
-	def test_nothing_connected_crm_and_calendar_are_skipped_with_the_right_words(self):
+	def test_nothing_connected_calendar_is_skipped_with_the_right_words(self):
 		names = self.plan_committed("created")
 		runner.register("mail", None, lambda job: None)
 		for n in names:
@@ -338,7 +337,6 @@ class TestRunner(JobCase):
 		by_kind = {}
 		for r in frappe.get_all("Scheduler Job", filters={"name": ["in", names]}, fields=["kind", "status", "reason"]):
 			by_kind.setdefault(r.kind, []).append(r)
-		self.assertEqual([(r.status, r.reason) for r in by_kind["crm"]], [("Skipped", "Zoho is not connected.")])
 		self.assertEqual([(r.status, r.reason) for r in by_kind["calendar"]], [("Skipped", "The host has no calendar connected.")])
 		self.assertTrue(all(r.status == "Sent" for r in by_kind["mail"]))
 
@@ -608,10 +606,7 @@ def give_google_token(user):
 class ConnectMixin:
 	def connect(self, user, provider="Google", **kw):
 		doc = frappe.get_doc({"doctype": "Scheduler Connection", "provider": provider, "scope": "Host", "user": user, **kw})
-		if provider == "Google":
-			give_google_token(user)
-		else:
-			doc.refresh_token = "FAKE-REFRESH-TOKEN"
+		give_google_token(user)
 		doc.insert(ignore_permissions=True)
 		frappe.db.commit()  # nosemgrep
 		return doc
@@ -623,11 +618,12 @@ class TestState(ConnectMixin, JobCase):
 			self.assertTrue(opts[t]["selectable"])
 		self.assertFalse(opts["Google Meet"]["selectable"])
 		self.assertTrue(opts["Google Meet"]["reason"])
-		self.assertFalse(opts["Zoho Meeting"]["selectable"])
+		self.assertEqual(set(opts), {"Jitsi", "Custom link", "Phone", "In person", "Google Meet"})
 
 	def test_card_state_is_never_connected_without_a_client_and_a_recent_call(self):
-		self.assertEqual(state.connection_state("Zoho", "Workspace")["state"], "not_configured")
 		doc = self.connect(USER)
+		with mock.patch.object(state, "google_client_configured", return_value=False):
+			self.assertEqual(state.connection_state("Google", "Host", USER)["state"], "not_configured")
 		with mock.patch.object(state, "google_client_configured", return_value=True):
 			s = state.connection_state("Google", "Host", USER)
 			self.assertEqual(s["state"], "not_connected")  # token stored, never verified
@@ -648,14 +644,6 @@ class TestState(ConnectMixin, JobCase):
 			other = {o["type"]: o for o in state.location_options(self.host2.name)}
 		self.assertTrue(mine["Google Meet"]["selectable"])
 		self.assertFalse(other["Google Meet"]["selectable"])
-
-	def test_zoho_meeting_needs_a_verified_data_centre(self):
-		self.connect(USER, "Zoho", dc="in")
-		with mock.patch.object(state, "zoho_client_configured", return_value=True):
-			with mock.patch.object(state, "_verified_dcs", return_value=set()):
-				self.assertFalse({o["type"]: o for o in state.location_options(self.host.name)}["Zoho Meeting"]["selectable"])
-			with mock.patch.object(state, "_verified_dcs", return_value={"in"}):
-				self.assertTrue({o["type"]: o for o in state.location_options(self.host.name)}["Zoho Meeting"]["selectable"])
 
 	def test_event_type_location_check_uses_it(self):
 		ev = make_event(host=self.host.name, slug="t11-meet", location_type="Google Meet")

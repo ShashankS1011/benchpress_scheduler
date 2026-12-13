@@ -755,7 +755,7 @@ def sec_activity(fx, repeat=10, **kw) -> dict:
 	out["list_jobs.last_page"]["page"] = last
 	out["list_jobs.status_failed"] = _strip(measure("list_jobs failed", _as(admin, lambda: integrations.list_jobs(status="Failed")), repeat=max(3, repeat // 2)))
 	out["list_jobs.provider_email"] = _strip(measure("list_jobs email", _as(admin, lambda: integrations.list_jobs(provider="email")), repeat=max(3, repeat // 2)))
-	out["list_jobs.provider_zoho"] = _strip(measure("list_jobs zoho", _as(admin, lambda: integrations.list_jobs(provider="zoho")), repeat=max(3, repeat // 2)))
+	out["list_jobs.provider_google"] = _strip(measure("list_jobs google", _as(admin, lambda: integrations.list_jobs(provider="google")), repeat=max(3, repeat // 2)))
 	uid = frappe.db.get_value(gen.JOB, {}, "booking_uid", order_by="modified desc")
 	if uid:
 		out["list_jobs.one_booking"] = _strip(measure("list_jobs booking", _as(admin, lambda: integrations.list_jobs(booking_uid=uid)), repeat=max(3, repeat // 2)))
@@ -1074,8 +1074,8 @@ def sec_explain(fx, **kw) -> dict:
 			{},
 		),
 		"integrations.list_jobs p1": ("select name from `tabScheduler Job` order by modified desc, name desc limit 25", {}),
-		"integrations.list_jobs provider=zoho": (
-			"select name from `tabScheduler Job` where lower(provider) = 'zoho' order by modified desc, name desc limit 25",
+		"integrations.list_jobs provider=google": (
+			"select name from `tabScheduler Job` where lower(provider) = 'google' order by modified desc, name desc limit 25",
 			{},
 		),
 		"jobs.purge select": (

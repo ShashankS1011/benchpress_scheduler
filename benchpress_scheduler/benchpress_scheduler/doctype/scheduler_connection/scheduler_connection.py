@@ -16,8 +16,6 @@ class SchedulerConnection(Document):
 			bad(_("A host connection needs a user."))
 		if self.scope == "Workspace":
 			self.user = None
-		if self.provider != "Zoho":
-			self.dc = None
 		self.conn_key = connection_key(self.provider, self.scope, self.user)
 		destinations = [c for c in self.calendars if c.is_destination]
 		if len(destinations) > 1:

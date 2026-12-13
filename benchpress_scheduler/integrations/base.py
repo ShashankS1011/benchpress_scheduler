@@ -61,13 +61,6 @@ class MeetingAdapter(Protocol):
 
 
 @runtime_checkable
-class CrmAdapter(Protocol):
-	def upsert(self, module, records, duplicate_fields) -> list: ...
-
-	def field_names(self, module) -> list: ...
-
-
-@runtime_checkable
 class WebhookSink(Protocol):
 	def deliver(self, webhook, event, payload) -> dict: ...
 
@@ -97,23 +90,22 @@ _SUBSTRINGS = ("token", "secret", "password", "authorization", "cookie", "api_ke
 _NAME = r"[A-Za-z0-9_\-]*(?:token|secret|password|passwd|authorization|cookie|api[_-]?key)[A-Za-z0-9_\-]*"
 _VALUE = r"""(?P<v>"[^"]*"|'[^']*'|[^\s&,;"'}\])]+)"""
 
-# Authorization: Bearer xxx   /   Authorization=Zoho-oauthtoken xxx
+# Authorization: Bearer xxx
 _RE_AUTH = re.compile(
-	r"""(?ix)(?P<k>\b(?:proxy-)?authorization["']?\s*[:=]\s*)["']?(?:(?:bearer|basic|token|zoho-oauthtoken)\s+)?[^\s"',;&}]+"""
+	r"""(?ix)(?P<k>\b(?:proxy-)?authorization["']?\s*[:=]\s*)["']?(?:(?:bearer|basic|token)\s+)?[^\s"',;&}]+"""
 )
-_RE_BEARER = re.compile(r"(?i)\b(bearer|zoho-oauthtoken)\s+[A-Za-z0-9._~+/=\-]{6,}")
+_RE_BEARER = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=\-]{6,}")
 # access_token=abc, "refresh_token": "abc", client_secret: abc, manage_token_url=https://...
 _RE_NAMED = re.compile(r"(?i)(?P<k>[\"']?\b" + _NAME + r"[\"']?)(?P<sep>\s*[=:]\s*)" + _VALUE)
 # code and state are common words: only the query/form form (code=abc) or a quoted JSON key
 _RE_CODE_STATE_EQ = re.compile(r"(?i)(?P<k>(?<![A-Za-z0-9_\-])(?:code|state))(?P<sep>=)" + _VALUE)
 _RE_CODE_STATE_JSON = re.compile(r"(?i)(?P<k>[\"'](?:code|state)[\"'])(?P<sep>\s*:\s*)" + _VALUE)
 _RE_USERINFO = re.compile(r"(?P<p>[A-Za-z][A-Za-z0-9+.\-]*://)[^/\s:@]+:[^/\s@]+@")
-# well-known token shapes: JWT, Google access (ya29.) and refresh (1//) tokens, Zoho (1000.<hex>.<hex>)
+# well-known token shapes: JWT, Google access (ya29.) and refresh (1//) tokens
 _RE_SHAPES = re.compile(
 	r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{4,}"
 	r"|\bya29\.[A-Za-z0-9_\-]{10,}"
 	r"|(?<![A-Za-z0-9])1//[A-Za-z0-9_\-]{20,}"
-	r"|\b\d{4}\.[0-9a-f]{32}\.[0-9a-f]{32}\b"
 )
 
 

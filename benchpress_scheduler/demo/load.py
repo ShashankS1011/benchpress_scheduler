@@ -19,11 +19,11 @@ The loader works on the site it is run on and never names another. It refuses to
 has `scheduler_allow_demo` (developer mode alone is not enough: it is often set for the whole bench). From a web
 request it also needs `scheduler_demo_mode`, which only a demo load sets, so a reset never runs on a real site.
 A load that fails part way puts back `mute_emails` and `scheduler_demo_mode` as they were, removes a "Demo outbox"
-account it added, and leaves the Google and Zoho keys alone (they are cleared only after a load succeeds).
+account it added, and leaves the Google keys alone (they are cleared only after a load succeeds).
 
 Bookings are made through the engine, so every rule applies; only the past rows (three Completed ones and
 about 70 more of invented history for the Reports page, see `data.history_plan`) are inserted directly. While loading, `frappe.flags.in_demo_load`
-is set and `jobs.outbox.plan` queues nothing: no mail, webhook or CRM job is created by the load.
+is set and `jobs.outbox.plan` queues nothing: no mail or webhook job is created by the load.
 The password comes from the environment variable SCHED_DEMO_PASSWORD and is never printed or stored.
 """
 
@@ -334,24 +334,16 @@ def _wipe(*, delete_users: bool, reset_branding: bool) -> dict:
 
 
 def _clear_provider_keys() -> int:
-	"""Put Google and Zoho back to the honest first-run state (demo script step 24): no client ID or secret,
-	Zoho data centre .com, Google Settings off. Test runs and rehearsals leave keys behind otherwise.
+	"""Put Google back to the honest first-run state (demo script step 24): no client ID or secret, Google Settings
+	off. Test runs and rehearsals leave keys behind otherwise.
 	The demo reset only runs on a site that allows demo data (`_guard`), and a load that fails never gets here."""
 	n = 0
-	zoho = frappe.get_doc("Scheduler Integration Settings")
-	if zoho.zoho_client_id or zoho.get_password("zoho_client_secret", raise_exception=False) or zoho.zoho_dc != "com":
-		zoho.zoho_dc = "com"
-		zoho.zoho_client_id = ""
-		zoho.zoho_client_secret = ""
-		zoho.flags.ignore_permissions = True  # demo reset runs as Administrator
-		zoho.save()
-		n += 1
 	g = frappe.get_doc("Google Settings")
 	if g.client_id or g.get_password("client_secret", raise_exception=False) or g.enable:
 		g.enable = 0
 		g.client_id = ""
 		g.client_secret = ""
-		g.flags.ignore_permissions = True
+		g.flags.ignore_permissions = True  # demo reset runs as Administrator
 		g.save()
 		n += 1
 	app = frappe.db.get_value("Connected App", {"provider_name": "Benchpress Scheduler Gmail"}, "name")

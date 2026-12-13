@@ -1,7 +1,10 @@
 """Google Calendar tokens move from Scheduler Connection into the Token Cache of the calendar Connected App (1.1).
 
 A connection whose tokens cannot move (no Google client, no refresh token) is marked ``Needs reauth`` so the host is
-told to connect again. The token values on every Google row are removed afterwards; the fields stay for Zoho."""
+told to connect again. The token values on every Google row are removed afterwards.
+
+The token fields have since left Scheduler Connection. Frappe keeps a removed field's column, so a site that still
+needs this patch has `expires_at_utc`; it is read through the query builder, which does not check the DocType."""
 
 import frappe
 from frappe.utils import create_batch
@@ -16,7 +19,15 @@ BATCH_SIZE = 500
 
 
 def execute():
-	rows = frappe.get_all(CONNECTION, filters={"provider": "Google"}, fields=["name", "provider", "user", "status", "expires_at_utc"])
+	if not frappe.db.has_column(CONNECTION, "expires_at_utc"):
+		return  # the site never had the token fields, so no Google tokens were ever stored on the row
+	connection = frappe.qb.DocType(CONNECTION)
+	rows = (
+		frappe.qb.from_(connection)
+		.select(connection.name, connection.provider, connection.user, connection.status, connection.expires_at_utc)
+		.where(connection.provider == "Google")
+		.run(as_dict=True)
+	)
 	if not rows:
 		return
 	names = [row.name for row in rows]
@@ -42,7 +53,7 @@ def execute():
 		)
 	for batch in create_batch(names, BATCH_SIZE):
 		frappe.db.delete("__Auth", {"doctype": CONNECTION, "name": ("in", batch), "fieldname": ("in", TOKEN_FIELDS)})
-	frappe.db.set_value(CONNECTION, {"provider": "Google"}, "expires_at_utc", None, update_modified=False)
+	frappe.qb.update(connection).set(connection.expires_at_utc, None).where(connection.provider == "Google").run()
 
 
 def get_stored_tokens(names: list[str]) -> dict[str, dict]:
