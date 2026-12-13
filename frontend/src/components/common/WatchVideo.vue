@@ -27,7 +27,7 @@ const src = computed(() => videoSrc(props.video))
   <UiDialog v-model:open="open" :title="__(meta.title)" :description="__(meta.description)" size="wide" :data-testid="'watch-dialog-' + video">
     <video
       v-if="open"
-      class="aspect-video w-full rounded-control bg-black"
+      class="aspect-video w-full rounded-control bg-sunk"
       controls
       playsinline
       preload="metadata"
