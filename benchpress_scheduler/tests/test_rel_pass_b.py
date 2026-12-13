@@ -14,6 +14,7 @@ from datetime import timedelta
 from unittest import mock
 
 import frappe
+import frappe.client
 
 from benchpress_scheduler.api import admin as admin_api
 from benchpress_scheduler.api import host as host_api
@@ -562,10 +563,11 @@ class TestR07R08Lifecycle(eb.BookingCase):
 		ev = self.event()
 		res = self.book(ev)
 		frappe.db.commit()  # nosemgrep
-		off = admin_api.set_host_active(self.host.name, False)
-		self.addCleanup(lambda: (admin_api.set_host_active(self.host.name, True), frappe.db.commit()))
+		frappe.client.set_value("Scheduler Host", self.host.name, "is_active", 0)  # Settings > People, through REST
+		self.addCleanup(lambda: (frappe.client.set_value("Scheduler Host", self.host.name, "is_active", 1), frappe.db.commit()))
 		frappe.db.commit()  # nosemgrep
-		self.assertEqual((off["is_active"], off["upcoming"]), (0, 1))
+		listed = next(r for r in admin_api.list_hosts() if r["name"] == self.host.name)
+		self.assertEqual((listed["is_active"], listed["upcoming"]), (0, 1))
 		with self.assertRaises(frappe.ValidationError):
 			self.book(ev, start=eb.TUE.replace(hour=11), i=2)  # no new bookings
 		moved = eng.reschedule_by_token(res.manage_token, eb.TUE.replace(hour=14), eb.key(), now=eb.NOW)
@@ -577,11 +579,10 @@ class TestR07R08Lifecycle(eb.BookingCase):
 		ev = self.event()
 		res = self.book(ev)
 		frappe.db.commit()  # nosemgrep
-		off = host_api.set_event_type_active(ev.name, False)
+		frappe.client.set_value("Scheduler Event Type", ev.name, "is_active", 0)  # Event types, through REST
 		frappe.db.commit()  # nosemgrep
-		self.assertEqual((off["is_active"], off["upcoming"]), (0, 1))
 		listed = next(r for r in host_api.list_event_types(scope="all") if r["name"] == ev.name)
-		self.assertEqual(listed["upcoming"], 1)
+		self.assertEqual((listed["is_active"], listed["upcoming"]), (0, 1))
 		with self.assertRaises(frappe.DoesNotExistError):
 			public.get_slots(event_ref=ev.route_key, month="2027-01")  # the page itself is gone
 		frappe.local.request = types.SimpleNamespace(method="POST", content_length=100, path="/api/method/x", get_data=lambda cache=True: b"")

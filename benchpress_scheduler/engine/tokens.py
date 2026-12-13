@@ -10,12 +10,12 @@ All datetimes are naive UTC.
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import secrets
 from datetime import datetime, timedelta
 
 import frappe
+from frappe.utils import sha256_hash
 
 from benchpress_scheduler.engine.ratelimit import looks_like_token
 from benchpress_scheduler.engine.validation import utcnow
@@ -33,7 +33,7 @@ def new_token() -> str:
 
 def hash_token(raw_token: str) -> str:
 	"""SHA-256 hex digest, the only form that is stored."""
-	return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+	return sha256_hash(raw_token)
 
 
 def matches(raw_token: str, stored_hash: str | None) -> bool:

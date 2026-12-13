@@ -4,7 +4,7 @@ import secrets
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import get_datetime, validate_email_address
+from frappe.utils import get_datetime
 
 from benchpress_scheduler.engine.slots import MAX_BOOKING_SPAN
 from benchpress_scheduler.engine.validation import bad, plain, utcnow
@@ -44,16 +44,14 @@ class SchedulerBooking(Document):
 		self._fill_kind_and_session()
 		self._set_lock_keys()
 
-	def on_trash(self):
-		frappe.db.delete("Scheduler Booking Reminder", {"parent": self.name})
-
 	# -- rules
 	def _check_status(self):
 		if self.is_new():
 			if self.status not in ACTIVE and not self.is_demo:
 				bad(_("A new booking starts as Pending or Confirmed."))
 			return
-		old = frappe.db.get_value(self.doctype, self.name, "status")
+		before = self.get_doc_before_save()
+		old = before.status if before else None
 		if old and old != self.status and self.status not in MOVES.get(old, set()):
 			bad(_("A booking cannot move from {0} to {1}.").format(_(old), _(self.status)))
 
@@ -69,10 +67,9 @@ class SchedulerBooking(Document):
 
 	def _check_invitee(self):
 		self.invitee_name = plain(self.invitee_name, 100, "Invitee name", required=True)
-		email = (self.invitee_email or "").strip().lower()
-		if not email or len(email) > 254 or not validate_email_address(email):
+		self.invitee_email = (self.invitee_email or "").strip().lower()
+		if not self.invitee_email:
 			bad(_("Enter a valid email address."))
-		self.invitee_email = email
 
 	def _check_text_fields(self):
 		self.cancel_reason = plain(self.cancel_reason, 500, "Cancel reason", multiline=True)
@@ -96,16 +93,10 @@ class SchedulerBooking(Document):
 
 	def _check_history_append_only(self):
 		"""A saved history row cannot be edited, removed or reordered (plan §4.3, R-AUD-01)."""
-		if self.is_new():
+		before = self.get_doc_before_save()
+		if not before:
 			return
-		saved = {
-			r.name: r
-			for r in frappe.get_all(
-				"Scheduler Booking History",
-				filters={"parent": self.name, "parenttype": self.doctype, "parentfield": "history"},
-				fields=["name", *HISTORY_FIELDS],
-			)
-		}
+		saved = {row.name: row for row in before.history or []}
 		current = {r.name: r for r in (self.history or []) if r.name in saved}
 		if set(saved) - set(current):
 			bad(_("Booking history cannot be deleted."))

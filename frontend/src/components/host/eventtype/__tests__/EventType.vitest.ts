@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
-import { assignedByText, blankForm, type Kind, embedPath, fieldLabel, fieldTestid, fromServer, methodLabel, previewPath, questionKey, serverFieldErrors, slugify, tabOf, toPayload, validate } from '../model'
+import { assignedByText, blankForm, type Kind, embedPath, fieldLabel, fieldTestid, fromServer, methodLabel, previewPath, questionKey, serverFieldErrors, slugify, tabOf, toPayload, validate, withoutOwner } from '../model'
 import { eventTemplates } from '@/lib/templates'
 import QuestionEditor from '../QuestionEditor.vue'
 import LocationTab from '../LocationTab.vue'
@@ -64,6 +64,12 @@ describe('model', () => {
     expect(serverFieldErrors({ messages: ['That link name is taken.'], data: { fields: ['slug'] } })).toEqual({ slug: 'That link name is taken.' })
     expect(serverFieldErrors({ message: 'You already have an event type with this slug.' })).toEqual({ slug: 'You already have an event type with this slug.' })
     expect(serverFieldErrors({ message: 'Nope' })).toEqual({})
+    // the controller's map: each field with its own message
+    expect(serverFieldErrors({ messages: ['Title is required.'], data: { fields: { title: 'Title is required.', slug: 'This link is already used by another event type.' } } })).toEqual({
+      title: 'Title is required.',
+      slug: 'This link is already used by another event type.',
+    })
+    expect(withoutOwner({ name: 'ET-1', owner_kind: 'Team', team: 'TM1', host: 'H1', title: 'T' })).toEqual({ title: 'T' })
   })
   it('assignment method: read, sent, checked, and mapped to the Team tab', () => {
     expect(blankForm().assignment_method).toBe('Round Robin')

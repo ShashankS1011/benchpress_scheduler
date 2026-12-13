@@ -3,7 +3,7 @@
  "name": "Scheduler Connection",
  "module": "Benchpress Scheduler",
  "creation": "2026-12-04 12:00:00.000000",
- "modified": "2026-12-04 12:00:00.000000",
+ "modified": "2026-12-12 12:00:00.000000",
  "owner": "Administrator",
  "modified_by": "Administrator",
  "custom": 0,
@@ -68,29 +68,27 @@
   {
    "fieldname": "token_sb",
    "fieldtype": "Section Break",
-   "label": "Tokens"
+   "label": "Tokens (Zoho)"
   },
   {
    "fieldname": "access_token",
    "fieldtype": "Password",
    "label": "Access token",
-   "no_copy": 1
+   "no_copy": 1,
+   "description": "Zoho only. Google keeps its tokens in the Token Cache of the Benchpress Scheduler Calendar Connected App."
   },
   {
    "fieldname": "refresh_token",
    "fieldtype": "Password",
    "label": "Refresh token",
-   "no_copy": 1
+   "no_copy": 1,
+   "description": "Zoho only. Google keeps its tokens in the Token Cache of the Benchpress Scheduler Calendar Connected App."
   },
   {
    "fieldname": "expires_at_utc",
    "fieldtype": "Datetime",
-   "label": "Access token expires (UTC)"
-  },
-  {
-   "fieldname": "scopes",
-   "fieldtype": "Small Text",
-   "label": "Scopes"
+   "label": "Access token expires (UTC)",
+   "description": "Zoho only. Google keeps its tokens in the Token Cache of the Benchpress Scheduler Calendar Connected App."
   },
   {
    "fieldname": "state_sb",
@@ -150,7 +148,6 @@
   "access_token",
   "refresh_token",
   "expires_at_utc",
-  "scopes",
   "state_sb",
   "status",
   "status_reason",

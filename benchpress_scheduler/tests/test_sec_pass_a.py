@@ -92,6 +92,7 @@ class TestSec09WebsiteUsers(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
 		for email in (self.HOST, self.ADMIN, self.STAFF, "t50.invited@example.com"):
+			frappe.db.delete("User Invitation", {"email": email})
 			for h in frappe.get_all("Scheduler Host", filters={"user": email}, pluck="name"):
 				frappe.delete_doc("Scheduler Host", h, force=True, ignore_permissions=True)
 			if frappe.db.exists("User", email):
@@ -142,12 +143,13 @@ class TestSec09WebsiteUsers(IntegrationTestCase):
 		self.assertFalse(is_system_user())  # Frappe adds `exc` to an error answer only for system users
 
 	def test_an_invited_host_is_a_website_user_and_reaches_the_host_app(self):
-		from benchpress_scheduler.api import admin
+		from frappe.core.api.user_invitation import invite_by_email
 
-		from unittest import mock
-
-		with mock.patch.object(frappe, "enqueue"):
-			admin.invite_host(email="t50.invited@example.com", full_name="Demo Invited", timezone="UTC")
+		invite_by_email(
+			"t50.invited@example.com", ["Scheduler Host"], "/scheduler", "benchpress_scheduler", host_full_name="Demo Invited"
+		)
+		invitation = frappe.get_last_doc("User Invitation", filters={"email": "t50.invited@example.com", "status": "Pending"})
+		invitation.accept(ignore_permissions=True)  # what the invitation link does
 		frappe.db.commit()  # nosemgrep
 		self.assertEqual(frappe.db.get_value("User", "t50.invited@example.com", "user_type"), "Website User")
 		from benchpress_scheduler.desk_gate import home_page

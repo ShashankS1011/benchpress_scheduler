@@ -1,16 +1,34 @@
 <script setup lang="ts">
 // The signed-in person's own account (owner, 12 Dec 2026): photo, first and last name, email (read only) and time
-// zone, saved to their user through account.get_account / account.save_account. Settings > Profile shows it to an
+// zone, read and saved on their own User through frappe.client (the app's User validate hook names each wrong field,
+// user_account.check_own_account). Settings > Profile shows it to an
 // admin with no host profile (the site's Administrator), who before saw only "You do not take bookings with this
 // account". One UiForm; "Saved" beside Save until the next edit (no toast, ux spec 44 section 10); errors by their
 // field. The header's name and avatar follow a save.
 import { computed, onMounted, ref } from 'vue'
+import { createResource } from 'frappe-ui'
 import { __ } from '@/i18n'
-import { api } from '@/api'
 import { UiAvatar, UiButton, UiCombobox, UiDataState, UiFileField, UiForm, UiInput, UiPanel, UiSkeleton, UiVisuallyHidden, stateOf } from '@/components/ui'
 import { errorMessage } from '@/lib/errors'
-import { zoneOptions } from '@/lib/zones'
+import { browserZone, zoneOptions } from '@/lib/zones'
 import { session } from '@/stores/session'
+
+const USER = 'User'
+const KEYS = ['first_name', 'last_name', 'user_image', 'time_zone'] as const
+const userValues = createResource<Partial<Account> | null>({ url: 'frappe.client.get_value', method: 'GET' })
+const setUser = createResource<Partial<Account>>({ url: 'frappe.client.set_value' })
+
+/** The account as the form shows it; a user with no time zone of their own sees the browser's. */
+function accountFrom(row: Partial<Account> | null): Account {
+  return {
+    email: row?.email || session.user,
+    first_name: row?.first_name || '',
+    last_name: row?.last_name || '',
+    full_name: row?.full_name || session.user,
+    user_image: row?.user_image || '',
+    time_zone: row?.time_zone || browserZone(),
+  }
+}
 
 interface Account {
   email: string
@@ -33,7 +51,6 @@ const uploading = ref(false)
 const uploadError = ref('')
 
 const state = computed(() => stateOf({ loading: loading.value, data: data.value, error: loadError.value }))
-const KEYS = ['first_name', 'last_name', 'user_image', 'time_zone'] as const
 const dirty = computed(() => !!form.value && !!data.value && KEYS.some((k) => (form.value![k] || '') !== (data.value![k] || '')))
 const displayName = computed(() => [form.value?.first_name, form.value?.last_name].filter(Boolean).join(' ') || form.value?.email || '')
 
@@ -41,7 +58,7 @@ async function load() {
   loading.value = true
   loadError.value = null
   try {
-    const a = await api.get<Account>('account.get_account')
+    const a = accountFrom(await userValues.fetch({ doctype: USER, filters: { name: session.user }, fieldname: ['email', 'full_name', ...KEYS] }))
     data.value = a
     form.value = { ...a }
   } catch (e) {
@@ -86,17 +103,19 @@ async function save() {
   serverError.value = null
   saving.value = true
   try {
-    const a = await api.post<Account>('account.save_account', {
-      account: { first_name: form.value.first_name, last_name: form.value.last_name, user_image: form.value.user_image, time_zone: form.value.time_zone },
-    })
+    const values: Record<string, string> = { first_name: form.value.first_name, last_name: form.value.last_name, user_image: form.value.user_image }
+    if (form.value.time_zone) values.time_zone = form.value.time_zone
+    const a = accountFrom(await setUser.submit({ doctype: USER, name: session.user, fieldname: values }))
     data.value = a
     form.value = { ...a }
     status.value = 'saved'
     session.fullName = a.full_name || session.fullName
     session.image = a.user_image || ''
   } catch (e: unknown) {
-    const fields = (e as { data?: { fields?: string[] } })?.data?.fields
-    if (Array.isArray(fields) && fields.length) errors.value = Object.fromEntries(fields.map((f) => [f, errorMessage(e)]))
+    const fields = (e as { data?: { fields?: unknown } })?.data?.fields
+    if (Array.isArray(fields) && fields.length) errors.value = Object.fromEntries(fields.map((f) => [String(f), errorMessage(e)]))
+    else if (fields && typeof fields === 'object' && Object.keys(fields).length)
+      errors.value = Object.fromEntries(Object.entries(fields as Record<string, unknown>).map(([k, m]) => [k, String(m)]))
     else serverError.value = e
   } finally {
     saving.value = false

@@ -3,7 +3,7 @@
  "name": "Scheduler Team",
  "module": "Benchpress Scheduler",
  "creation": "2026-12-04 09:00:00.000000",
- "modified": "2026-12-04 09:00:00.000000",
+ "modified": "2026-12-12 18:00:00.000000",
  "owner": "Administrator",
  "modified_by": "Administrator",
  "custom": 0,
@@ -52,7 +52,8 @@
    "label": "Demo data",
    "read_only": 1,
    "no_copy": 1,
-   "default": "0"
+   "default": "0",
+   "permlevel": 1
   },
   {
    "fieldname": "members_sb",
@@ -99,6 +100,23 @@
    "write": 1,
    "create": 0,
    "delete": 0
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "Scheduler Admin",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "Scheduler Host"
   }
  ],
  "sort_field": "creation",

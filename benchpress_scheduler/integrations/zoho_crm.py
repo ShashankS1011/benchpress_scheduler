@@ -27,6 +27,7 @@ import json
 import frappe
 
 from benchpress_scheduler.engine import booking as engine
+from benchpress_scheduler.engine.validation import get_json_field
 from benchpress_scheduler.integrations import locks, state, zoho_oauth
 from benchpress_scheduler.integrations.base import ProviderError, redact_text
 
@@ -65,22 +66,6 @@ def _settings() -> dict:
 		"trigger": bool(doc.crm_trigger_workflows),
 		"cancel_action": doc.crm_cancel_action or "Mark cancelled",
 	}
-
-
-def _external(booking) -> dict:
-	try:
-		data = json.loads(booking.get("external") or "{}")
-	except (TypeError, ValueError):
-		return {}
-	return data if isinstance(data, dict) else {}
-
-
-def _answers(booking) -> dict:
-	try:
-		data = json.loads(booking.get("answers") or "{}")
-	except (TypeError, ValueError):
-		return {}
-	return data if isinstance(data, dict) else {}
 
 
 def split_name(full_name: str) -> tuple[str, str]:
@@ -150,19 +135,14 @@ class ZohoCrm:
 
 	# metadata ---------------------------------------------------------------
 	def field_names(self, module: str, refresh: bool = False) -> list[str]:
-		key = frappe.cache.make_key(f"sched_zoho_fields:{self.conn}:{module}")
-		if not refresh:
-			cached = frappe.cache.get(key)  # nosemgrep: frappe-cache-breaks-multitenancy
-			if cached:
-				try:
-					return json.loads(cached)
-				except ValueError:
-					pass
+		key = f"sched_zoho_fields:{self.conn}:{module}"
+		if not refresh and (cached := frappe.cache.get_value(key)):
+			return cached
 		body = zoho_oauth.call(self.conn, "GET", "/settings/fields", params={"module": module}).json()
 		names = [f.get("api_name") for f in (body.get("fields") or []) if isinstance(f, dict) and f.get("api_name")]
 		if not names:
 			raise ProviderError("bad_response", False, f"Zoho returned no fields for {module}.")
-		frappe.cache.set(key, json.dumps(names), ex=FIELDS_TTL_SECONDS)  # nosemgrep: frappe-cache-breaks-multitenancy
+		frappe.cache.set_value(key, names, expires_in_sec=FIELDS_TTL_SECONDS)
 		return names
 
 	def require_fields(self, module: str, wanted: list[str]) -> None:
@@ -216,7 +196,7 @@ class ZohoCrm:
 
 def _person_record(booking, settings: dict, module: str, account_id: str = "") -> dict:
 	first, last = split_name(booking.invitee_name)
-	answers = _answers(booking)
+	answers = get_json_field(booking.get("answers"))
 	record = {PERSON_FIELDS["last"]: last, PERSON_FIELDS["email"]: (booking.invitee_email or "").strip().lower()}
 	if first:
 		record[PERSON_FIELDS["first"]] = first
@@ -235,7 +215,7 @@ def _person_record(booking, settings: dict, module: str, account_id: str = "") -
 
 def account_name_for(booking) -> str:
 	"""The Account name: the company answer, else the email domain unless it is free-mail, else ''."""
-	company = _answer(_answers(booking), "company", "company_name", "organisation", "organization")
+	company = _answer(get_json_field(booking.get("answers")), "company", "company_name", "organisation", "organization")
 	if company:
 		return company
 	email = (booking.invitee_email or "").strip().lower()
@@ -251,7 +231,7 @@ def _event_description(booking, title: str, extra: str = "") -> str:
 		lines.append(f"Invitee time zone: {booking.invitee_timezone}")
 	if booking.get("join_url"):
 		lines.append(f"Join: {booking.join_url}")
-	for key, value in _answers(booking).items():
+	for key, value in get_json_field(booking.get("answers")).items():
 		if isinstance(value, (str, int, float)) and str(value).strip():
 			lines.append(f"{str(key)[:40]}: {str(value)[:300]}")
 	if extra:
@@ -287,7 +267,7 @@ def _store(booking, key: str, value: str) -> None:
 	frappe.db.commit()  # nosemgrep  (a fresh snapshot: the provider call took time, the booking row may have moved on)
 	engine.set_external(booking, key, value)
 	frappe.db.commit()  # nosemgrep  (keep the id even if a later step fails and the runner rolls back)
-	booking.external = json.dumps({**_external(booking), key: value})
+	booking.external = json.dumps({**get_json_field(booking.get("external")), key: value})
 
 
 def _ensure_account(zoho: ZohoCrm, booking, ext: dict) -> str:
@@ -309,7 +289,7 @@ def _ensure_account(zoho: ZohoCrm, booking, ext: dict) -> str:
 
 def _ensure_person(zoho: ZohoCrm, booking, settings: dict) -> dict:
 	"""``{"contact": id[, "account": id]}`` or ``{"lead": id}``; creates nothing when the booking already has one."""
-	ext = _external(booking)
+	ext = get_json_field(booking.get("external"))
 	with_account = settings["record_type"] == "Contact and Account"
 	if ext.get("zoho_contact_id"):
 		who = {"contact": ext["zoho_contact_id"]}
@@ -362,7 +342,7 @@ def _run_locked(job, conn) -> dict:
 	booking = frappe.get_doc("Scheduler Booking", job.booking)
 	settings = _settings()
 	zoho = ZohoCrm(conn["name"])
-	ext = _external(booking)
+	ext = get_json_field(booking.get("external"))
 	action = job.action
 
 	if action == "cancelled":

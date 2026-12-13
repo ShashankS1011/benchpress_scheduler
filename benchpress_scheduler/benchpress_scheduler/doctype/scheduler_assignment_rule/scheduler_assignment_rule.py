@@ -13,8 +13,11 @@ the first message goes to the message log. Note: on insert Frappe checks links b
 unknown event type or host is reported by `field_errors()` but by Frappe's LinkValidationError on insert:
 the admin API calls `field_errors()` first.
 
-`last_host` is the Round Robin pointer: only the engine moves it (frappe.db.set_value in the booking lock).
-A save keeps the stored value, whatever the client sent.
+`last_host` is the Round Robin pointer, at permission level 1 with no write: only the engine moves it
+(frappe.db.set_value in the booking lock). A save keeps the stored value, whatever the client sent.
+
+Switching a rule off always saves, even when the rule no longer passes its checks (for example its event type is no
+longer round robin); switching it on, or any other change, needs a rule that passes them.
 
 Delete works while bookings point at the rule (44-ux §4): `on_trash` copies the title into the bookings'
 `assignment_rule_title` and clears their `assignment_rule`, so the booking sheet can still say
@@ -26,6 +29,7 @@ from frappe import _
 from frappe.model.document import Document
 
 from benchpress_scheduler.engine.validation import FieldErrors, plain
+from benchpress_scheduler.unique_fields import UniqueFieldErrors
 
 METHODS = ("Round Robin", "Load Balancing")
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -51,21 +55,25 @@ class _FieldError(frappe.ValidationError):
 		self.field = field
 
 
-class SchedulerAssignmentRule(Document):
+class SchedulerAssignmentRule(UniqueFieldErrors, Document):
+	UNIQUE_FIELD_MESSAGES = {"title": "Another rule has this name. Choose another."}
+
 	def validate(self):
 		self.field_errors()
-		self._keep_pointer()
+		if self.is_switched_off():
+			return
 		self._errors.raise_if_any(RuleError, title=_("Check the rule"))
+
+	def is_switched_off(self) -> bool:
+		return bool(self.disabled) and not self.is_new() and self.has_value_changed("disabled")
 
 	def on_trash(self):
 		"""Bookings this rule assigned keep their host and remember the rule's title."""
-		frappe.db.sql(
-			"""
-			update `tabScheduler Booking`
-			set assignment_rule_title = %(title)s, assignment_rule = null
-			where assignment_rule = %(name)s
-			""",
-			{"title": self.title, "name": self.name},
+		frappe.db.set_value(
+			"Scheduler Booking",
+			{"assignment_rule": self.name},
+			{"assignment_rule_title": self.title, "assignment_rule": None},
+			update_modified=False,
 		)
 
 	# -- checks -----------------------------------------------------------------------------------------
@@ -74,7 +82,6 @@ class SchedulerAssignmentRule(Document):
 		self._errors = FieldErrors()
 		self._run("title", self._check_title)
 		self._run("priority", self._check_priority)
-		self._run("rule", self._check_method)
 		self.disabled = 1 if self.disabled else 0
 		event_types = self._run("event_types", self._check_event_types) or []
 		self._run("question_key", self._check_condition, event_types)
@@ -92,8 +99,6 @@ class SchedulerAssignmentRule(Document):
 		self.title = plain(self.title, 140, "Title")
 		if not self.title:
 			self._fail("title", _("Give the rule a name."))
-		if frappe.db.exists(self.doctype, {"title": self.title, "name": ("!=", self.name or "")}):
-			self._fail("title", _("Another rule has this name. Choose another."))
 
 	def _check_priority(self):
 		value = self.priority
@@ -108,10 +113,6 @@ class SchedulerAssignmentRule(Document):
 		if not ok:
 			self._fail("priority", _("Enter a whole number from {0} to {1}.").format(PRIORITY_MIN, PRIORITY_MAX))
 		self.priority = number
-
-	def _check_method(self):
-		if self.rule not in METHODS:
-			self._fail("rule", _("Choose Round robin or Load balancing."))
 
 	def _check_event_types(self) -> list[str]:
 		rows = self.event_types or []
@@ -164,12 +165,8 @@ class SchedulerAssignmentRule(Document):
 		# the dialog shows it as "(no longer a choice)" so the admin can remove it (44-ux §2.2 row 4).
 
 	def _check_days(self):
-		days = []
-		for row in self.days or []:
-			if row.day not in WEEKDAYS:
-				self._fail("days", _("Choose days from Monday to Sunday."))
-			days.append(row.day)
-		repeated = sorted({d for d in days if days.count(d) > 1}, key=WEEKDAYS.index)
+		days = [row.day for row in self.days or [] if row.day]
+		repeated = sorted({d for d in days if days.count(d) > 1}, key=lambda day: WEEKDAYS.index(day) if day in WEEKDAYS else 7)
 		if repeated:
 			# Frappe's validate_assignment_days: "The following Assignment Days have been repeated"
 			self._fail("days", _("These days are chosen twice: {0}.").format(", ".join(_(d) for d in repeated)))
@@ -212,13 +209,6 @@ class SchedulerAssignmentRule(Document):
 					),
 				)
 			seen.add(row.host)
-
-	def _keep_pointer(self):
-		"""Only the engine moves the Round Robin pointer."""
-		if self.is_new():
-			self.last_host = None
-		else:
-			self.last_host = frappe.db.get_value(self.doctype, self.name, "last_host")
 
 
 def _answer_lines(value) -> list[str]:

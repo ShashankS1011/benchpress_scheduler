@@ -15,6 +15,11 @@ from frappe.utils import get_datetime
 from benchpress_scheduler.engine.validation import utcnow
 
 VERIFIED_WINDOW = timedelta(hours=24)
+GOOGLE_CALENDAR_APP = "benchpress-scheduler-calendar"  # fixed, so its callback URL is known before anyone connects
+CONNECTION_FIELDS = [
+	"name", "provider", "scope", "user", "account_label", "dc", "api_domain", "status", "status_reason",
+	"verified_at_utc", "expires_at_utc", "last_error",
+]
 CREDENTIAL_FREE = ("Jitsi", "Custom link", "Phone", "In person")
 
 
@@ -62,16 +67,10 @@ def get_connection(provider: str, scope: str, user: str | None = None) -> dict |
 		if not user:
 			return None
 		filters["user"] = user
-	row = frappe.db.get_value(
-		"Scheduler Connection",
-		filters,
-		["name", "provider", "scope", "user", "account_label", "dc", "api_domain", "status", "status_reason",
-		 "verified_at_utc", "expires_at_utc", "last_error"],
-		as_dict=True,
-	)
+	row = frappe.db.get_value("Scheduler Connection", filters, CONNECTION_FIELDS, as_dict=True)
 	if not row:
 		return None
-	row["has_refresh_token"] = has_password("Scheduler Connection", row["name"], "refresh_token")
+	row["has_refresh_token"] = row.name in names_with_refresh_token([row])
 	return row
 
 
@@ -120,26 +119,36 @@ def host_calendar_connection(host: str) -> dict | None:
 	return None
 
 
-CONNECTION_FIELDS = [
-	"name", "provider", "scope", "user", "account_label", "dc", "api_domain", "status", "status_reason",
-	"verified_at_utc", "expires_at_utc", "last_error",
-]
+def token_cache_name(connected_app: str, user: str) -> str:
+	"""The name Frappe gives a user's Token Cache, for reading many at once."""
+	return f"{connected_app}-{user}"
 
 
-def names_with_password(doctype: str, names, fieldname: str) -> set[str]:
-	"""Which of `names` have a stored value in a Password field, in one query. Never decrypts it."""
-	names = list(dict.fromkeys(names))
-	if not names:
+def names_with_refresh_token(rows) -> set[str]:
+	"""Which connection rows hold a refresh token, in one query. Never decrypts it.
+
+	Zoho keeps it on the row; Google keeps it in the user's Token Cache of the calendar Connected App. A Google row
+	marked ``Needs reauth`` counts as well: Frappe deletes the Token Cache after a refused grant, and the host must
+	still see "reconnect" while the calendar jobs wait for it."""
+	owners: dict[tuple[str, str], str] = {}
+	for row in rows:
+		if row.provider == "Google":
+			owners[("Token Cache", token_cache_name(GOOGLE_CALENDAR_APP, row.user))] = row.name
+		else:
+			owners[("Scheduler Connection", row.name)] = row.name
+	if not owners:
 		return set()
 	auth = frappe.qb.DocType("__Auth")
-	return set(
+	stored = (
 		frappe.qb.from_(auth)
-		.select(auth.name)
-		.where(auth.doctype == doctype)
-		.where(auth.fieldname == fieldname)
-		.where(auth.name.isin(names))
-		.run(pluck=True)
+		.select(auth.doctype, auth.name)
+		.where(auth.fieldname == "refresh_token")
+		.where(auth.doctype.isin(sorted({doctype for doctype, _ in owners})))
+		.where(auth.name.isin(sorted({name for _, name in owners})))
+		.run()
 	)
+	found = {owners[key] for key in map(tuple, stored) if key in owners}
+	return found | {row.name for row in rows if row.provider == "Google" and row.status == "Needs reauth"}
 
 
 def host_calendar_connections(hosts) -> dict[str, dict]:
@@ -163,7 +172,7 @@ def host_calendar_connections(hosts) -> dict[str, dict]:
 		order_by="creation desc",
 	):
 		newest.setdefault((row.provider, row.user), row)
-	with_token = names_with_password("Scheduler Connection", (row.name for row in newest.values()), "refresh_token")
+	with_token = names_with_refresh_token(list(newest.values()))
 	connections = {}
 	for host, user in users.items():
 		for provider in ("Google", "Zoho"):

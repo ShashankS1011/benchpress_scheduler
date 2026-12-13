@@ -7,8 +7,8 @@
 // host's email and failed-mail notices (testids email-banner and mail-failed-banner stay on the outer element).
 // An admin: the email notice is left out while the "Set up the workspace" block shows the email step (`setupEmail`);
 // otherwise Benchpress staff (System Manager, Administrator) get "Set up email" (Settings > Email; owner, 12 Dec 2026:
-// no Desk link anywhere), and a Scheduler Admin is told to write to their Benchpress contact. Admins also see background jobs off or
-// paused ("whoever runs the server": a server operator, not a workspace admin), other hosts' calendars, all failed
+// no Desk link anywhere), and a Scheduler Admin is told to write to their Benchpress contact. Admins also see background jobs off,
+// paused or not running (workers down; "whoever runs the server"": a server operator, not a workspace admin), other hosts' calendars, all failed
 // booking emails. A demo site captures mail on purpose, so there the demo note replaces the email notice.
 // Each notice: an icon, a bold first line, one or two lines, at most one action; the meaning is in the words.
 // Every notice can be dismissed (owner, 12 Dec 2026: a clean dashboard). A dismissed notice stays hidden for this person
@@ -66,6 +66,7 @@ const waits = (key: string) => !props.admin && (props.waiting || []).some((w) =>
 const email = computed(() => (has('email_not_set_up') || waits('email')) && !props.demo && !(props.admin && props.setupEmail) && shown('email', '1'))
 const schedulerOff = computed(() => props.admin && has('scheduler_off') && shown('scheduler', 'off'))
 const schedulerPaused = computed(() => props.admin && !has('scheduler_off') && has('scheduler_paused') && shown('scheduler', 'paused'))
+const jobsStalled = computed(() => props.admin && !has('scheduler_off') && !has('scheduler_paused') && has('jobs_stalled') && shown('scheduler', 'stalled'))
 const myCalendarRaw = computed(() => (has('calendar_needs_reconnect') ? props.alerts?.calendar_provider || __('calendar') : ''))
 const myCalendar = computed(() => (myCalendarRaw.value && shown('my-calendar', myCalendarRaw.value) ? myCalendarRaw.value : ''))
 const othersRaw = computed(() => (props.admin && has('calendars_need_reconnect') ? props.alerts?.calendars_to_reconnect || [] : []))
@@ -81,6 +82,7 @@ const any = computed(
     email.value ||
     schedulerOff.value ||
     schedulerPaused.value ||
+    jobsStalled.value ||
     !!myCalendar.value ||
     others.value.length > 0 ||
     failed.value > 0 ||
@@ -205,7 +207,7 @@ const failedLine = computed(() =>
     </div>
 
     <div
-      v-if="schedulerOff || schedulerPaused"
+      v-if="schedulerOff || schedulerPaused || jobsStalled"
       role="status"
       class="flex items-start gap-3 rounded-surface bg-warn-soft p-4 text-sm text-ink"
       data-testid="scheduler-banner"
@@ -215,11 +217,15 @@ const failedLine = computed(() =>
         <p class="font-semibold">{{ __('Background jobs are off') }}</p>
         <p>{{ __('Reminders are not sent, unanswered requests do not expire and meetings are not marked done. Ask whoever runs the server to turn on the scheduler.') }}</p>
       </div>
+      <div v-else-if="jobsStalled" class="min-w-0 flex-1">
+        <p class="font-semibold">{{ __('Background jobs are not running') }}</p>
+        <p>{{ __('Reminders are not sent, unanswered requests do not expire and meetings are not marked done until they run again. Ask whoever runs the server to check the background workers.') }}</p>
+      </div>
       <div v-else class="min-w-0 flex-1">
         <p class="font-semibold">{{ __('Background jobs are paused') }}</p>
         <p>{{ __('Reminders are not sent, unanswered requests do not expire and meetings are not marked done until they start again. Ask whoever runs the server to start them again.') }}</p>
       </div>
-      <UiButton variant="quiet" size="sm" icon="lucide-x" class="-me-2 -mt-1 shrink-0 text-ink-2" :aria-label="__('Dismiss')" data-testid="dismiss-scheduler" @click="dismiss('scheduler', schedulerOff ? 'off' : 'paused')" />
+      <UiButton variant="quiet" size="sm" icon="lucide-x" class="-me-2 -mt-1 shrink-0 text-ink-2" :aria-label="__('Dismiss')" data-testid="dismiss-scheduler" @click="dismiss('scheduler', schedulerOff ? 'off' : jobsStalled ? 'stalled' : 'paused')" />
     </div>
 
     <div v-if="demoNote" role="status" class="flex items-center gap-3 rounded-surface bg-sunk px-4 py-2.5 text-sm text-ink" data-testid="demo-note">

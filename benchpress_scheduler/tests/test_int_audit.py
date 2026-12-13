@@ -90,9 +90,10 @@ class TestDailyPurge(JobCase):
 		log_settings.clear_logs()
 
 	def set_retention(self, days):
-		settings = frappe.get_single("Scheduler Settings")
-		settings.log_retention_days = days
-		settings.save(ignore_permissions=True)
+		"""Settings > Workspace writes the Scheduler Job row of Frappe's Log Settings itself (System Manager)."""
+		from benchpress_scheduler.benchpress_scheduler.doctype.scheduler_job.scheduler_job import set_log_retention
+
+		set_log_retention(days)
 		frappe.db.commit()  # nosemgrep
 
 	def retention_in_log_settings(self):
@@ -104,32 +105,17 @@ class TestDailyPurge(JobCase):
 		self.assertTrue(_supports_log_clearing("Scheduler Job"))
 		self.assertEqual(frappe.get_hooks("default_log_clearing_doctypes")["Scheduler Job"][-1], 7)
 
-	def test_the_workspace_setting_drives_log_settings(self):
-		old = frappe.db.get_single_value("Scheduler Settings", "log_retention_days")
-		self.addCleanup(self.set_retention, old or 7)
+	def test_the_retention_lives_only_in_log_settings(self):
+		self.assertFalse(frappe.get_meta("Scheduler Settings").has_field("log_retention_days"))
+		old = self.retention_in_log_settings() or 7
+		self.addCleanup(self.set_retention, old)
 		self.set_retention(30)
 		self.assertEqual(self.retention_in_log_settings(), 30)
 		self.set_retention(7)
 		self.assertEqual(self.retention_in_log_settings(), 7)
 
-	def test_a_value_changed_in_desk_survives_a_workspace_save(self):
-		from benchpress_scheduler.benchpress_scheduler.doctype.scheduler_job.scheduler_job import set_log_retention
-
-		old = frappe.db.get_single_value("Scheduler Settings", "log_retention_days") or 7
-		self.addCleanup(lambda: (set_log_retention(old), frappe.db.commit()))  # nosemgrep
-		self.addCleanup(self.set_retention, old)
-		self.set_retention(7)
-		log_settings = frappe.get_single("Log Settings")  # a System Manager in Desk Log Settings
-		log_settings.register_doctype("Scheduler Job", 30)
-		log_settings.save(ignore_permissions=True)
-		frappe.db.commit()  # nosemgrep
-		settings = frappe.get_single("Scheduler Settings")  # Settings > Workspace saves, retention untouched
-		settings.save(ignore_permissions=True)
-		frappe.db.commit()  # nosemgrep
-		self.assertEqual(self.retention_in_log_settings(), 30)
-
 	def test_only_finished_jobs_older_than_the_retention_go(self):
-		old_value = frappe.db.get_single_value("Scheduler Settings", "log_retention_days")
+		old_value = self.retention_in_log_settings()
 		self.addCleanup(self.set_retention, old_value or 7)
 		self.set_retention(7)
 		old = {status: self.make_job(status=status) for status in ("Sent", "Skipped", "Dead", "Failed")}

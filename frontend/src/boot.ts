@@ -14,6 +14,8 @@ export interface Branding {
 }
 
 export interface HostProfile {
+  /** The Scheduler Host name, once www/scheduler.py sends it; lib/myHost.ts reads it otherwise. */
+  name?: string
   slug: string
   display_name: string
   timezone: string

@@ -222,7 +222,7 @@ class TestDefaultAccent(IntegrationTestCase):
 
 		def restore():
 			frappe.db.set_single_value("Scheduler Branding", saved)
-			branding.clear_cache()
+			frappe.clear_document_cache("Scheduler Branding", "Scheduler Branding")
 
 		self.addCleanup(restore)
 
@@ -231,7 +231,7 @@ class TestDefaultAccent(IntegrationTestCase):
 		row.update(install.OLD_DEFAULTS)
 		row.update(values)
 		frappe.db.set_single_value("Scheduler Branding", row)
-		branding.clear_cache()
+		frappe.clear_document_cache("Scheduler Branding", "Scheduler Branding")
 
 	def _colours(self):
 		row = frappe.db.get_singles_dict("Scheduler Branding")
@@ -302,7 +302,7 @@ class TestDefaultAccent(IntegrationTestCase):
 		row = {k: "" for k in ("logo", "logo_dark", "favicon")}
 		row.update({k: jd[k] for k in ("organisation_name", "short_name", "primary_color", "accent_color")})
 		frappe.db.set_single_value("Scheduler Branding", row)
-		branding.clear_cache()
+		frappe.clear_document_cache("Scheduler Branding", "Scheduler Branding")
 		with mock.patch.object(frappe.db, "commit"):  # keep the test inside its own transaction
 			install._run()
 		d = brand_defaults()

@@ -1,4 +1,4 @@
-"""T-21: Google client card, host calendar OAuth, free/busy, events, Meet.
+"""T-21: Google client card, host calendar OAuth on Frappe's Connected App, free/busy, events, Meet.
 
 Run: bench --site scheduler.localhost run-tests --app benchpress_scheduler --module benchpress_scheduler.tests.test_int_google
 
@@ -20,7 +20,7 @@ import responses
 from benchpress_scheduler.api import integrations as api
 from benchpress_scheduler.api import oauth
 from benchpress_scheduler.engine.validation import utcnow
-from benchpress_scheduler.integrations import busy, google, state
+from benchpress_scheduler.integrations import busy, google, oauth_connection, state
 from benchpress_scheduler.integrations.base import ProviderError
 from benchpress_scheduler.jobs import outbox, runner
 from benchpress_scheduler.notify import mail
@@ -38,6 +38,8 @@ SECRET_MARKERS = ("FAKE-ACCESS", "FAKE-REFRESH", "FAKE-GOOGLE-CLIENT-SECRET")
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/calendar/v3"
 MEET_URL = "https://meet.google.com/fake-abcd-efg"
+APP_PROVIDER_NAMES = (google.CONNECTED_APP_PROVIDER_NAME, google.CALENDAR_APP_PROVIDER_NAME)
+CALLBACK_PATH = "/api/method/frappe.integrations.doctype.connected_app.connected_app.callback/"
 
 
 def fx(name: str) -> dict:
@@ -46,6 +48,18 @@ def fx(name: str) -> dict:
 
 def query(url: str) -> dict:
 	return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+
+
+def token_cache_name(user: str) -> str:
+	return f"{google.CALENDAR_APP_NAME}-{user}"
+
+
+def store_calendar_token(user: str, body: dict, expires_in: int = 3599) -> None:
+	"""What Frappe's callback stores after consent."""
+	token_cache = google.calendar_app().get_token_cache(user) or frappe.get_doc(
+		{"doctype": "Token Cache", "user": user, "connected_app": google.CALENDAR_APP_NAME}
+	)
+	token_cache.update_data({**body, "expires_in": expires_in})
 
 
 class GoogleCase(base.JobCase):
@@ -70,9 +84,13 @@ class GoogleCase(base.JobCase):
 	@staticmethod
 	def wipe_google():
 		frappe.db.rollback()
+		frappe.local.request = None
 		for n in frappe.get_all("Scheduler Connection", filters={"provider": "Google"}, pluck="name"):
 			frappe.delete_doc("Scheduler Connection", n, force=True, ignore_permissions=True)
-		for n in frappe.get_all("Connected App", filters={"provider_name": google.CONNECTED_APP_PROVIDER_NAME}, pluck="name"):
+		apps = frappe.get_all("Connected App", filters={"provider_name": ("in", APP_PROVIDER_NAMES)}, pluck="name")
+		for n in frappe.get_all("Token Cache", filters={"connected_app": ("in", apps or [""])}, pluck="name"):
+			frappe.delete_doc("Token Cache", n, force=True, ignore_permissions=True)
+		for n in apps:
 			frappe.delete_doc("Connected App", n, force=True, ignore_permissions=True)
 		doc = frappe.get_doc("Google Settings")
 		doc.enable, doc.client_id, doc.client_secret = 0, "", ""
@@ -105,20 +123,31 @@ class GoogleCase(base.JobCase):
 		frappe.db.commit()  # nosemgrep
 
 	def connect(self, user=HOST_USER, tokens="token_code", verified=True, expires=None):
+		"""A connection as the callback leaves it: the tokens in the user's Token Cache, the row Active.
+		``expires`` in the past stores a token that is already due for a refresh."""
 		self.set_client()
-		body = fx(tokens)
-		name = google.save_connection(
-			user,
-			{
-				"access_token": body["access_token"],
-				"refresh_token": body["refresh_token"],
-				"expires_at_utc": expires or utcnow() + timedelta(hours=1),
-			},
-		)
+		expires_in = 3599 if expires is None else max(0, int((expires - utcnow()).total_seconds()))
+		store_calendar_token(user, fx(tokens), expires_in)
+		name = oauth_connection.save_connection("Google", "host", user)
 		frappe.db.commit()  # nosemgrep
 		if verified:
 			google.mark_verified(name, "demo.host1@example.com")
 		return name
+
+	def callback(self, user, code="FAKE-CODE", state_token="", error=None, app=None):
+		"""Google sending the browser back to Frappe's callback path, as ``user``."""
+		frappe.set_user(user)
+		frappe.utils.set_request(method="GET", path=CALLBACK_PATH + (app or google.CALENDAR_APP_NAME))
+		frappe.local.response.pop("location", None)
+		try:
+			oauth.connected_app_callback(code=code, state=state_token, error=error)
+		finally:
+			frappe.local.request = None
+		return frappe.local.response.get("location")
+
+	def begin(self, user=HOST_USER):
+		self.as_user(user)
+		return query(api.begin_oauth("google", "host")["url"])["state"]
 
 	def as_user(self, user):
 		frappe.set_user(user)
@@ -131,6 +160,11 @@ class GoogleCase(base.JobCase):
 	def doc(self):
 		return frappe.get_doc("Scheduler Booking", self.booking.name)
 
+	def stored_token(self, user, fieldname):
+		from frappe.utils.password import get_decrypted_password
+
+		return get_decrypted_password("Token Cache", token_cache_name(user), fieldname, raise_exception=False)
+
 	def assert_no_secrets_logged(self):
 		rows = frappe.get_all("Error Log", filters={"creation": (">=", self.t0)}, fields=["error", "method"], limit=50)
 		text = "\n".join(f"{r.method}\n{r.error}" for r in rows)
@@ -139,7 +173,7 @@ class GoogleCase(base.JobCase):
 
 
 class TestSaveClient(GoogleCase):
-	def test_staff_saves_google_settings_and_connected_app_and_no_secret_comes_back(self):
+	def test_staff_saves_google_settings_and_both_connected_apps_and_no_secret_comes_back(self):
 		self.as_user(STAFF)
 		out = api.save_google_client(" " + CLIENT_ID + " ", CLIENT_SECRET_VALUE)
 		self.assertNotIn(CLIENT_SECRET_VALUE, json.dumps(out))
@@ -150,19 +184,26 @@ class TestSaveClient(GoogleCase):
 		self.assertEqual(gs.enable, 1)
 		self.assertEqual(gs.client_id, CLIENT_ID)
 		self.assertEqual(gs.get_password("client_secret"), CLIENT_SECRET_VALUE)
-		app = frappe.get_doc("Connected App", {"provider_name": "Benchpress Scheduler Gmail"})
-		self.assertEqual(app.client_id, CLIENT_ID)
-		self.assertEqual(app.get_password("client_secret"), CLIENT_SECRET_VALUE)
-		self.assertEqual([s.scope for s in app.scopes], ["https://mail.google.com/"])
-		self.assertEqual(out["redirect_uris"][0], google.redirect_uri())
-		self.assertTrue(out["redirect_uris"][0].endswith("/api/method/benchpress_scheduler.api.oauth.google_callback"))
-		self.assertEqual(out["redirect_uris"][1], app.redirect_uri)
-		self.assertIn("connected_app.callback/" + app.name, out["redirect_uris"][1])
-		# a second save updates, it does not create another app
+		gmail_app = frappe.get_doc("Connected App", {"provider_name": "Benchpress Scheduler Gmail"})
+		calendar_app = frappe.get_doc("Connected App", google.CALENDAR_APP_NAME)
+		for app in (gmail_app, calendar_app):
+			self.assertEqual(app.client_id, CLIENT_ID)
+			self.assertEqual(app.get_password("client_secret"), CLIENT_SECRET_VALUE)
+			self.assertEqual(app.revocation_uri, google.REVOKE_URL)
+			self.assertEqual({p.key: p.value for p in app.query_parameters}, {"access_type": "offline", "prompt": "consent"})
+		self.assertEqual([s.scope for s in gmail_app.scopes], ["https://mail.google.com/"])
+		self.assertEqual(
+			[s.scope for s in calendar_app.scopes],
+			["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy"],
+		)
+		self.assertEqual(out["redirect_uris"], [calendar_app.redirect_uri, gmail_app.redirect_uri])
+		self.assertTrue(out["redirect_uris"][0].endswith(CALLBACK_PATH + "benchpress-scheduler-calendar"))
+		self.assertIn("connected_app.callback/" + gmail_app.name, out["redirect_uris"][1])
+		# a second save updates, it does not create other apps
 		self.as_user(STAFF)
 		api.save_google_client(CLIENT_ID, "FAKE-GOOGLE-CLIENT-SECRET-TWO")
 		frappe.set_user("Administrator")
-		self.assertEqual(frappe.db.count("Connected App", {"provider_name": "Benchpress Scheduler Gmail"}), 1)
+		self.assertEqual(frappe.db.count("Connected App", {"provider_name": ("in", APP_PROVIDER_NAMES)}), 2)
 
 	def test_a_host_gets_403_and_nothing_is_stored(self):
 		self.as_user(HOST_USER)
@@ -170,10 +211,10 @@ class TestSaveClient(GoogleCase):
 			api.save_google_client(CLIENT_ID, CLIENT_SECRET_VALUE)
 		frappe.set_user("Administrator")
 		self.assertFalse(state.google_client_configured())
-		self.assertEqual(frappe.db.count("Connected App", {"provider_name": "Benchpress Scheduler Gmail"}), 0)
+		self.assertEqual(frappe.db.count("Connected App", {"provider_name": ("in", APP_PROVIDER_NAMES)}), 0)
 
 	def test_a_scheduler_admin_gets_403_and_sees_no_client_id_or_redirect_address(self):
-		"""SEC-01: the client admin may not write Google Settings or the Gmail Connected App."""
+		"""SEC-01: the client admin may not write Google Settings or the Connected Apps."""
 		self.set_client()
 		self.as_user(ADMIN)
 		with self.assertRaises(frappe.PermissionError):
@@ -200,8 +241,8 @@ class TestSaveClient(GoogleCase):
 		card = api.google_card("workspace")
 		self.assertEqual(card["state"], "not_configured")
 		self.assertEqual(len(card["redirect_uris"]), 2)
-		self.assertTrue(card["redirect_uris"][0].endswith("google_callback"))
-		self.assertIn("connected_app.callback/", card["redirect_uris"][1])
+		self.assertTrue(card["redirect_uris"][0].endswith("connected_app.callback/benchpress-scheduler-calendar"))
+		self.assertTrue(card["redirect_uris"][1].endswith("connected_app.callback/benchpress-scheduler-gmail"))
 		cards = api.get_cards()["cards"]
 		self.assertEqual([c["scope"] for c in cards if c["provider"] == "google"], ["workspace"])
 
@@ -215,7 +256,7 @@ class TestSaveClient(GoogleCase):
 		self.assertEqual(state.connection_state("Google", "Host", HOST_USER)["state"], "needs_reauth")
 
 	def test_a_fresh_site_has_no_google_records_and_connecting_adds_no_event(self):
-		self.assertEqual(frappe.db.count("Connected App", {"provider_name": "Benchpress Scheduler Gmail"}), 0)
+		self.assertEqual(frappe.db.count("Connected App", {"provider_name": ("in", APP_PROVIDER_NAMES)}), 0)
 		self.assertEqual(frappe.db.count("Scheduler Connection", {"provider": "Google"}), 0)
 		self.assertFalse(frappe.db.get_single_value("Google Settings", "enable"))
 		before = (frappe.db.count("Event"), frappe.db.count("Google Calendar"))
@@ -236,7 +277,7 @@ class TestSaveClient(GoogleCase):
 
 
 class TestBeginOauth(GoogleCase):
-	def test_scopes_are_exactly_events_and_freebusy(self):
+	def test_the_url_is_the_calendar_apps_with_exactly_events_and_freebusy(self):
 		self.set_client()
 		self.as_user(HOST_USER)
 		url = api.begin_oauth("google", "host")["url"]
@@ -248,8 +289,10 @@ class TestBeginOauth(GoogleCase):
 		)
 		self.assertEqual((q["access_type"], q["prompt"], q["response_type"]), ("offline", "consent", "code"))
 		self.assertEqual(q["client_id"], CLIENT_ID)
-		self.assertTrue(q["redirect_uri"].endswith("benchpress_scheduler.api.oauth.google_callback"))
+		self.assertTrue(q["redirect_uri"].endswith(CALLBACK_PATH + "benchpress-scheduler-calendar"))
 		self.assertNotIn(CLIENT_SECRET_VALUE, url)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Token Cache", token_cache_name(HOST_USER), "state"), q["state"])
 
 	def test_not_configured_workspace_scope_and_wrong_roles(self):
 		self.as_user(HOST_USER)
@@ -264,78 +307,155 @@ class TestBeginOauth(GoogleCase):
 
 	def test_two_hosts_at_the_same_time_keep_separate_states_and_tokens(self):
 		self.set_client()
-		self.as_user(HOST_USER)
-		state_a = query(api.begin_oauth("google", "host")["url"])["state"]
-		self.as_user(HOST_USER2)
-		state_b = query(api.begin_oauth("google", "host")["url"])["state"]
+		state_a = self.begin(HOST_USER)
+		state_b = self.begin(HOST_USER2)
 		self.assertNotEqual(state_a, state_b)
-		self.assertEqual(len(state_a), 43)
-		results = {"a": "token_code", "b": "token_code_b"}
 		with responses.RequestsMock(assert_all_requests_are_fired=False) as rs:
-			bodies = iter([fx(results["b"]), fx(results["a"])])  # B's code is exchanged first
+			bodies = iter([fx("token_code_b"), fx("token_code")])  # B's code is exchanged first
 			rs.add_callback(responses.POST, TOKEN_URL, callback=lambda r: (200, {}, json.dumps(next(bodies))), content_type="application/json")
 			rs.add(responses.GET, f"{API}/calendars/primary/events", json=fx("events_list"))
-			frappe.set_user(HOST_USER)
-			# A cannot use B's state, and trying does not burn it
-			oauth.google_callback("code-x", state_b)
-			self.assertTrue(frappe.local.response["location"].endswith("oauth=failed"))
-			frappe.set_user(HOST_USER2)
-			oauth.google_callback("code-b", state_b)
-			self.assertTrue(frappe.local.response["location"].endswith("oauth=ok"), frappe.local.response["location"])
-			frappe.set_user(HOST_USER)
-			# B's use of its own state did not touch A's; A's still works; replay does not
-			oauth.google_callback("code-a", state_a)
-			self.assertTrue(frappe.local.response["location"].endswith("oauth=ok"))
-			oauth.google_callback("code-a", state_a)
-			self.assertTrue(frappe.local.response["location"].endswith("oauth=failed"))
+			# A cannot use B's state
+			self.assertTrue(self.callback(HOST_USER, "code-x", state_b).endswith("oauth=failed"))
+			self.assertTrue(self.callback(HOST_USER2, "code-b", state_b).endswith("oauth=ok"))
+			# A's own state was used up by the failed try: A starts again and connects
+			state_a = self.begin(HOST_USER)
+			self.assertTrue(self.callback(HOST_USER, "code-a", state_a).endswith("oauth=ok"))
+			self.assertTrue(self.callback(HOST_USER, "code-a", state_a).endswith("oauth=failed"))  # a replay
 		frappe.set_user("Administrator")
-		from frappe.utils.password import get_decrypted_password as pw
-
 		conn_a = state.get_connection("Google", "Host", HOST_USER)
 		conn_b = state.get_connection("Google", "Host", HOST_USER2)
 		self.assertNotEqual(conn_a["name"], conn_b["name"])
-		self.assertEqual(pw("Scheduler Connection", conn_b["name"], "refresh_token"), "FAKE-REFRESH-G2")
-		self.assertEqual(pw("Scheduler Connection", conn_a["name"], "refresh_token"), "FAKE-REFRESH-G1")
+		self.assertEqual(self.stored_token(HOST_USER2, "refresh_token"), "FAKE-REFRESH-G2")
+		self.assertEqual(self.stored_token(HOST_USER, "refresh_token"), "FAKE-REFRESH-G1")
 		self.assertEqual(state.connection_state("Google", "Host", HOST_USER)["state"], "connected")
 		self.assertEqual(conn_a["account_label"], "demo.host1@example.com")
 
 
 class TestCallback(GoogleCase):
-	def test_signed_out_browser_gets_frappes_403_and_nothing_is_stored(self):
+	def test_a_signed_out_browser_is_sent_to_login_and_back_and_nothing_is_stored(self):
 		self.set_client()
-		frappe.set_user("Guest")
-		self.addCleanup(frappe.set_user, "Administrator")
-		with self.assertRaises(frappe.PermissionError):
-			frappe.is_whitelisted(oauth.google_callback)  # Frappe's gate: not allow_guest
-		with self.assertRaises(frappe.PermissionError):
-			oauth.google_callback("code", "s" * 43)
+		self.assertIn(oauth.connected_app_callback, frappe.guest_methods)  # as Frappe's own callback
+		self.callback("Guest", "code", "s" * 43)
+		frappe.set_user("Administrator")
+		location = frappe.local.response["location"]
+		self.assertTrue(location.startswith("/login?"), location)
+		self.assertIn("connected_app.callback%2Fbenchpress-scheduler-calendar", location)
 		self.assertEqual(frappe.db.count("Scheduler Connection", {"provider": "Google"}), 0)
 
-	def test_callback_never_raises(self):
+	def test_a_code_without_the_state_is_refused_once_a_flow_has_finished(self):
+		"""Frappe compares state to the Token Cache's, and None equals None after a finished flow: a host must not be
+		handed another account's code that way."""
+		self.connect()
+		with responses.RequestsMock() as rs:  # no token call is made at all
+			for state_token in (None, "", "x" * 43):
+				self.assertTrue(self.callback(HOST_USER, "FAKE-ATTACKER-CODE", state_token).endswith("oauth=failed"))
+			self.assertEqual(len(rs.calls), 0)
+		frappe.set_user("Administrator")
+		self.assertEqual(self.stored_token(HOST_USER, "refresh_token"), "FAKE-REFRESH-G1")
+		self.assertEqual(state.connection_state("Google", "Host", HOST_USER)["state"], "connected")
+
+	def test_the_gmail_app_refuses_a_code_without_the_state_too(self):
 		self.set_client()
-		self.as_user(HOST_USER)
-		for args in (("", ""), ("c", "short"), ("c", "x" * 43), ("", "x" * 43, "access_denied")):
-			oauth.google_callback(*args)
-			self.assertTrue(frappe.local.response["location"].endswith("oauth=failed"))
-		state_token = google.new_state(HOST_USER)
+		gmail_cache = frappe.get_doc({"doctype": "Token Cache", "user": HOST_USER, "connected_app": google.CONNECTED_APP_NAME})
+		gmail_cache.update_data(fx("token_code"))  # a finished Gmail flow: state is None
+		with responses.RequestsMock() as rs:
+			self.assertTrue(self.callback(HOST_USER, "FAKE-ATTACKER-CODE", None, app=google.CONNECTED_APP_NAME).endswith("oauth=failed"))
+			self.assertEqual(len(rs.calls), 0)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.get_doc("Token Cache", gmail_cache.name).get_password("refresh_token"), "FAKE-REFRESH-G1")
+
+	def test_a_state_older_than_ten_minutes_is_refused(self):
+		self.set_client()
+		state_token = self.begin()
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Token Cache", token_cache_name(HOST_USER), "modified", frappe.utils.add_to_date(None, minutes=-11), update_modified=False)
+		frappe.db.commit()  # nosemgrep
+		with responses.RequestsMock() as rs:
+			self.assertTrue(self.callback(HOST_USER, "c", state_token).endswith("oauth=failed"))
+			self.assertEqual(len(rs.calls), 0)
+
+	def test_frappes_callback_is_replaced_by_the_wrapper(self):
+		self.assertEqual(
+			frappe.override_whitelisted_method("frappe.integrations.doctype.connected_app.connected_app.callback"),
+			"benchpress_scheduler.api.oauth.connected_app_callback",
+		)
+
+	def test_callback_never_raises_and_redirects_failed(self):
+		self.set_client()
+		state_token = self.begin()
+		for code, state_token_sent in (("", ""), ("c", "short"), ("c", "x" * 43)):
+			self.assertTrue(self.callback(HOST_USER, code, state_token_sent).endswith("oauth=failed"))
+		state_token = self.begin()
 		with responses.RequestsMock() as rs:
 			rs.add(responses.POST, TOKEN_URL, json=fx("token_invalid_grant"), status=400)
-			oauth.google_callback("bad-code", state_token)
-		self.assertTrue(frappe.local.response["location"].endswith("oauth=failed"))
-		with mock.patch.object(google, "complete_callback", side_effect=RuntimeError("boom")):
-			oauth.google_callback("c", google.new_state(HOST_USER))
-		self.assertTrue(frappe.local.response["location"].endswith("oauth=failed"))
+			self.assertTrue(self.callback(HOST_USER, "bad-code", state_token).endswith("oauth=failed"))
+		state_token = self.begin()
+		with mock.patch.object(google, "finish", side_effect=RuntimeError("boom")), responses.RequestsMock() as rs:
+			rs.add(responses.POST, TOKEN_URL, json=fx("token_code"))
+			self.assertTrue(self.callback(HOST_USER, "c", state_token).endswith("oauth=failed"))
 		self.assertEqual(frappe.db.count("Scheduler Connection", {"provider": "Google"}), 0)
+		self.assertEqual(frappe.local.message_log, [])
 		self.assert_no_secrets_logged()
 
-	def test_one_scope_only_is_refused(self):
+	def test_a_refused_consent_uses_the_state_up(self):
 		self.set_client()
-		self.as_user(HOST_USER)
+		state_token = self.begin()
+		self.assertTrue(self.callback(HOST_USER, "", state_token, error="access_denied").endswith("oauth=failed"))
+		frappe.set_user("Administrator")
+		self.assertIsNone(frappe.db.get_value("Token Cache", token_cache_name(HOST_USER), "state"))
+		with responses.RequestsMock() as rs:  # the state no longer matches: no token call
+			self.assertTrue(self.callback(HOST_USER, "c", state_token).endswith("oauth=failed"))
+			self.assertEqual(len(rs.calls), 0)
+
+	def test_one_scope_only_is_refused_and_its_tokens_dropped(self):
+		self.set_client()
+		state_token = self.begin()
 		with responses.RequestsMock() as rs:
 			rs.add(responses.POST, TOKEN_URL, json=fx("token_code_one_scope"))
-			oauth.google_callback("c", google.new_state(HOST_USER))
-		self.assertTrue(frappe.local.response["location"].endswith("oauth=failed"))
+			self.assertTrue(self.callback(HOST_USER, "c", state_token).endswith("oauth=failed"))
+		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.count("Scheduler Connection", {"provider": "Google"}), 0)
+		self.assertFalse(frappe.db.exists("Token Cache", token_cache_name(HOST_USER)))
+
+	def test_a_reconnect_with_one_scope_leaves_the_old_row_needing_reauth(self):
+		name = self.connect()
+		state_token = self.begin()
+		with responses.RequestsMock() as rs:
+			rs.add(responses.POST, TOKEN_URL, json=fx("token_code_one_scope"))
+			self.assertTrue(self.callback(HOST_USER, "c", state_token).endswith("oauth=failed"))
+		frappe.set_user("Administrator")
+		self.assertEqual(state.connection_state("Google", "Host", HOST_USER)["state"], "needs_reauth")
+		self.assertEqual(frappe.db.get_value("Scheduler Connection", name, "status"), "Needs reauth")
+
+	def other_app_callback(self, user, state_token):
+		"""Another Connected App on the site, for a Desk user with no Scheduler role. Frappe's callback is faked."""
+		frappe.set_user(user)
+		with mock.patch.object(oauth, "frappe_connected_app_callback", return_value="frappe") as frappe_callback:
+			frappe.utils.set_request(method="GET", path=CALLBACK_PATH + "someone-elses-app")
+			try:
+				return oauth.connected_app_callback(code="c", state=state_token), frappe_callback
+			finally:
+				frappe.local.request = None
+				frappe.set_user("Administrator")
+
+	def test_another_connected_app_keeps_frappes_callback_with_no_scheduler_role(self):
+		desk_user = "t21.desk@example.com"
+		if not frappe.db.exists("User", desk_user):
+			make_user(desk_user, ["Desk User"])
+		self.addCleanup(frappe.delete_doc, "User", desk_user, force=True, ignore_permissions=True)
+		token_cache = frappe.get_doc({"doctype": "Token Cache", "user": desk_user, "connected_app": "someone-elses-app", "state": "S" * 30})
+		token_cache.flags.ignore_links = True
+		token_cache.insert(ignore_permissions=True)
+		self.addCleanup(frappe.delete_doc, "Token Cache", token_cache.name, force=True, ignore_permissions=True)
+		answer, frappe_callback = self.other_app_callback(desk_user, "S" * 30)
+		self.assertEqual(answer, "frappe")
+		frappe_callback.assert_called_once_with(code="c", state="S" * 30)
+		# the same user without the state: refused before Frappe's callback
+		with self.assertRaises(frappe.ValidationError):
+			self.other_app_callback(desk_user, None)
+		# a guest is handed to Frappe, which sends it to /login
+		answer, frappe_callback = self.other_app_callback("Guest", None)
+		frappe_callback.assert_called_once_with(code="c", state=None)
 
 
 class TestFreeBusy(GoogleCase):
@@ -347,6 +467,7 @@ class TestFreeBusy(GoogleCase):
 			rs.add(responses.POST, f"{API}/freeBusy", json=fx("freebusy"))
 			blocks = google.GoogleCalendar().freebusy(frappe.get_doc("Scheduler Connection", name), *self.WINDOW)
 			sent = json.loads(rs.calls[0].request.body)
+			self.assertEqual(rs.calls[0].request.headers["Authorization"], "Bearer FAKE-ACCESS-G1")
 		self.assertEqual(blocks, [(datetime(2026, 12, 7, 10), datetime(2026, 12, 7, 11)), (datetime(2026, 12, 7, 13, 30), datetime(2026, 12, 7, 14))])
 		self.assertEqual(sent["items"], [{"id": "primary"}])
 		self.assertEqual(sent["timeZone"], "UTC")
@@ -361,9 +482,6 @@ class TestFreeBusy(GoogleCase):
 		self.assertEqual(first, second)
 		self.assertEqual(first[self.host.name][0], (datetime(2026, 12, 7, 10), datetime(2026, 12, 7, 11)))
 		self.assertEqual(busy.CACHE_SECONDS, 300)
-		from benchpress_scheduler.engine import slots as eng_slots
-
-		self.assertTrue(hasattr(eng_slots, "__name__"))
 
 	def test_calendar_not_found_is_an_error_not_free_time(self):
 		name = self.connect()
@@ -375,7 +493,7 @@ class TestFreeBusy(GoogleCase):
 	def test_a_slow_answer_uses_the_last_good_answer_else_own_bookings(self):
 		self.connect()
 		key_window = self.WINDOW
-		# no cache yet: the provider times out, slots fall back to own bookings
+
 		def slow(_request):
 			raise requests.Timeout("slow")
 
@@ -383,7 +501,6 @@ class TestFreeBusy(GoogleCase):
 			rs.add_callback(responses.POST, f"{API}/freeBusy", callback=slow)
 			self.assertEqual(busy.get_busy([self.host.name], *key_window), {})
 		frappe.cache.delete_keys(busy.CACHE_PREFIX)
-		# a good answer, the 5-minute cache expires, then a timeout: the last good answer is used
 		with responses.RequestsMock() as rs:
 			rs.add(responses.POST, f"{API}/freeBusy", json=fx("freebusy"))
 			good = busy.get_busy([self.host.name], *key_window)
@@ -394,7 +511,7 @@ class TestFreeBusy(GoogleCase):
 			self.assertEqual(busy.get_busy([self.host.name], *key_window), good)
 
 	def test_the_http_timeout_is_cut_to_the_three_second_budget(self):
-		name = self.connect()
+		self.connect()
 		seen = {}
 
 		def fake_http(method, url, **kw):
@@ -404,46 +521,159 @@ class TestFreeBusy(GoogleCase):
 			response._content = json.dumps(fx("freebusy")).encode()
 			return response
 
-		with mock.patch.object(google, "_http", side_effect=fake_http):
+		with mock.patch.object(oauth_connection, "http", side_effect=fake_http):
 			busy.get_busy([self.host.name], *self.WINDOW)
 		self.assertTrue(seen["timeout"][1] <= busy.BUDGET_SECONDS)
 		self.assertEqual(seen["max_retries"], 0)
-		del name
 
-	def test_invalid_grant_gives_needs_reauth_and_own_bookings(self):
-		name = self.connect(expires=utcnow() - timedelta(minutes=5))
+	def queued_refreshes(self):
+		return [c.kwargs for c in frappe.enqueue.call_args_list if c.args and c.args[0] == google.CALENDAR_REFRESH_JOB]
+
+	def test_inside_the_budget_an_expired_token_is_refreshed_by_a_job_not_inline(self):
+		"""Frappe's refresh can wait 30 s for its file lock: the guest slot path never refreshes."""
+		self.connect(expires=utcnow() - timedelta(minutes=5))
 		with responses.RequestsMock() as rs:
-			rs.add(responses.POST, TOKEN_URL, json=fx("token_invalid_grant"), status=400)
 			self.assertEqual(busy.get_busy([self.host.name], *self.WINDOW), {})
+			self.assertEqual(len(rs.calls), 0)
+		queued = self.queued_refreshes()
+		self.assertEqual(len(queued), 1)
+		self.assertEqual(
+			(queued[0]["job_id"], queued[0]["deduplicate"], queued[0]["user"], queued[0]["force"]),
+			(f"token_refresh:{token_cache_name(HOST_USER)}", True, HOST_USER, False),
+		)
+		self.assertEqual(state.get_connection("Google", "Host", HOST_USER)["status"], "Active")
+
+	def test_the_refresh_job_runs_with_a_timeout_and_a_hang_is_not_reauth(self):
+		self.connect(expires=utcnow() - timedelta(minutes=5))
+		seen = {}
+
+		def hang(request, **kwargs):
+			seen["timeout"] = kwargs.get("timeout")
+			raise requests.ReadTimeout("hung")
+
+		with mock.patch("requests.adapters.HTTPAdapter.send", side_effect=hang):
+			google.refresh_access_token(HOST_USER)
+		self.assertEqual(tuple(seen["timeout"]), oauth_connection.TIMEOUT)
+		self.assertEqual(state.get_connection("Google", "Host", HOST_USER)["status"], "Active")
+		self.assertTrue(frappe.db.exists("Token Cache", token_cache_name(HOST_USER)))
+		self.assert_no_secrets_logged()
+
+	def test_a_spent_budget_asks_nothing(self):
+		name = self.connect()
+		frappe.local.flags.sched_deadline = time.monotonic()
+		self.addCleanup(setattr, frappe.local.flags, "sched_deadline", None)
+		with responses.RequestsMock() as rs:
+			with self.assertRaises(ProviderError) as ctx:
+				google.call(name, "POST", "/freeBusy", json_body={})
+			self.assertEqual(len(rs.calls), 0)
+		self.assertTrue(ctx.exception.retryable)
+
+	def test_a_token_inside_the_margin_is_used_while_a_job_refreshes_it(self):
+		self.connect(expires=utcnow() + timedelta(seconds=oauth_connection.REFRESH_MARGIN_SECONDS - 30))
+		with responses.RequestsMock() as rs:
+			rs.add(responses.POST, f"{API}/freeBusy", json=fx("freebusy"))
+			self.assertTrue(busy.get_busy([self.host.name], *self.WINDOW))
+			self.assertEqual(rs.calls[0].request.headers["Authorization"], "Bearer FAKE-ACCESS-G1")
+		self.assertEqual(len(self.queued_refreshes()), 1)
+		with responses.RequestsMock() as rs:  # the job, outside the budget
+			rs.add(responses.POST, TOKEN_URL, json=fx("token_refresh"))
+			google.refresh_access_token(HOST_USER)
+		self.assertEqual(self.stored_token(HOST_USER, "access_token"), "FAKE-ACCESS-NEW")
+		self.assertEqual(self.stored_token(HOST_USER, "refresh_token"), "FAKE-REFRESH-G1")  # kept
+
+	def test_outside_a_budget_a_token_inside_the_margin_is_refreshed_before_use(self):
+		name = self.connect(expires=utcnow() + timedelta(seconds=oauth_connection.REFRESH_MARGIN_SECONDS - 30))
+		with responses.RequestsMock() as rs:
+			rs.add(responses.POST, TOKEN_URL, json=fx("token_refresh"))
+			self.assertEqual(google.get_access_token(name), "FAKE-ACCESS-NEW")
+
+	def test_a_token_outside_the_margin_is_used_as_is(self):
+		self.connect(expires=utcnow() + timedelta(seconds=oauth_connection.REFRESH_MARGIN_SECONDS + 120))
+		with responses.RequestsMock() as rs:
+			rs.add(responses.POST, f"{API}/freeBusy", json=fx("freebusy"))
+			busy.get_busy([self.host.name], *self.WINDOW)
+			self.assertEqual(len(rs.calls), 1)
+		self.assertEqual(self.queued_refreshes(), [])
+
+	def test_invalid_grant_gives_needs_reauth_tells_the_host_and_own_bookings(self):
+		name = self.connect(expires=utcnow() - timedelta(minutes=5))
+		self.assertEqual(busy.get_busy([self.host.name], *self.WINDOW), {})
+		with mock.patch("benchpress_scheduler.notify.connection.queue_check") as queue_check, responses.RequestsMock() as rs:
+			rs.add(responses.POST, TOKEN_URL, json=fx("token_invalid_grant"), status=400)
+			google.refresh_access_token(HOST_USER)  # the queued job
+		queue_check.assert_called_once()  # R-06: the host is told once
 		self.assertEqual(frappe.db.get_value("Scheduler Connection", name, "status"), "Needs reauth")
 		self.assertEqual(state.connection_state("Google", "Host", HOST_USER)["state"], "needs_reauth")
+		# Frappe deletes the Token Cache in a job: the row still says reconnect afterwards
+		queued = [c.args[0] for c in frappe.enqueue.call_args_list if c.args]
+		self.assertIn("frappe.integrations.doctype.connected_app.connected_app.delete_token_cache", queued)
+		frappe.delete_doc("Token Cache", token_cache_name(HOST_USER), force=True, ignore_permissions=True)
+		self.assertEqual(state.connection_state("Google", "Host", HOST_USER)["state"], "needs_reauth")
+		self.assertTrue(state.host_calendar_connection(self.host.name))
 		with responses.RequestsMock() as rs:  # now it is not even asked
 			self.assertEqual(busy.get_busy([self.host.name], datetime(2026, 12, 9), datetime(2026, 12, 10)), {})
 			self.assertEqual(len(rs.calls), 0)
 		self.assert_no_secrets_logged()
 
-	def test_a_401_after_the_refresh_gives_needs_reauth(self):
+	def test_a_missing_token_cache_gives_needs_reauth(self):
+		name = self.connect()
+		frappe.delete_doc("Token Cache", token_cache_name(HOST_USER), force=True, ignore_permissions=True)
+		with self.assertRaises(ProviderError) as ctx:
+			google.get_access_token(name)
+		self.assertEqual(ctx.exception.code, "needs_reauth")
+		self.assertEqual(frappe.db.get_value("Scheduler Connection", name, "status"), "Needs reauth")
+
+	def test_a_401_inside_the_budget_queues_a_forced_refresh(self):
 		name = self.connect()
 		with responses.RequestsMock() as rs:
 			rs.add(responses.POST, f"{API}/freeBusy", json=fx("error_401"), status=401)
+			self.assertEqual(busy.get_busy([self.host.name], *self.WINDOW), {})
+			self.assertEqual(len(rs.calls), 1)
+		self.assertEqual([q["force"] for q in self.queued_refreshes()], [True])
+		self.assertEqual(frappe.db.get_value("Scheduler Connection", name, "status"), "Active")
+
+	def test_a_401_after_the_refresh_gives_needs_reauth(self):
+		name = self.connect()
+		doc = frappe.get_doc("Scheduler Connection", name)
+		with responses.RequestsMock() as rs:  # outside a budget, as in a job
+			rs.add(responses.POST, f"{API}/freeBusy", json=fx("error_401"), status=401)
 			rs.add(responses.POST, TOKEN_URL, json=fx("token_refresh"))
 			rs.add(responses.POST, f"{API}/freeBusy", json=fx("error_401"), status=401)
-			self.assertEqual(busy.get_busy([self.host.name], *self.WINDOW), {})
+			with self.assertRaises(ProviderError):
+				google.GoogleCalendar().freebusy(doc, *self.WINDOW)
 		self.assertEqual(frappe.db.get_value("Scheduler Connection", name, "status"), "Needs reauth")
-		from frappe.utils.password import get_decrypted_password as pw
-
-		self.assertEqual(pw("Scheduler Connection", name, "access_token"), "FAKE-ACCESS-NEW")  # the refresh did store the new token
+		self.assertEqual(self.stored_token(HOST_USER, "access_token"), "FAKE-ACCESS-NEW")  # the forced refresh did store it
 
 	def test_expired_token_is_refreshed_once(self):
 		name = self.connect(expires=utcnow() - timedelta(minutes=5))
 		with responses.RequestsMock() as rs:
 			rs.add(responses.POST, TOKEN_URL, json=fx("token_refresh"))
 			rs.add(responses.POST, f"{API}/freeBusy", json=fx("freebusy"))
-			busy.get_busy([self.host.name], *self.WINDOW)
+			google.GoogleCalendar().freebusy(frappe.get_doc("Scheduler Connection", name), *self.WINDOW)
 			form = parse_qs(rs.calls[0].request.body)
 			self.assertEqual(form["grant_type"], ["refresh_token"])
+			self.assertEqual(form["refresh_token"], ["FAKE-REFRESH-G1"])
 			self.assertEqual(rs.calls[1].request.headers["Authorization"], "Bearer FAKE-ACCESS-NEW")
-		del name
+
+
+class TestDisconnect(GoogleCase):
+	def test_revokes_at_google_and_removes_the_token_cache_and_the_row(self):
+		name = self.connect()
+		with responses.RequestsMock() as rs:
+			rs.add(responses.POST, google.REVOKE_URL, json={})
+			google.disconnect(name)
+			self.assertEqual(parse_qs(rs.calls[0].request.body)["token"], ["FAKE-REFRESH-G1"])
+		self.assertFalse(frappe.db.exists("Scheduler Connection", name))
+		self.assertFalse(frappe.db.exists("Token Cache", token_cache_name(HOST_USER)))
+		self.assertEqual(frappe.db.count("__Auth", {"doctype": "Token Cache", "name": token_cache_name(HOST_USER)}), 0)
+
+	def test_google_being_down_does_not_keep_the_host_connected(self):
+		name = self.connect()
+		with responses.RequestsMock() as rs:
+			rs.add(responses.POST, google.REVOKE_URL, body=requests.ConnectionError("down"))
+			google.disconnect(name)
+		self.assertFalse(frappe.db.exists("Scheduler Connection", name))
+		self.assertFalse(frappe.db.exists("Token Cache", token_cache_name(HOST_USER)))
 
 
 class TestEvents(GoogleCase):

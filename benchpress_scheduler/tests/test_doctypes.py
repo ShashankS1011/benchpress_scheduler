@@ -171,7 +171,7 @@ class TestDoctypes(IntegrationTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
-		branding.clear_cache()  # the cache is not transactional
+		frappe.clear_document_cache("Scheduler Branding", "Scheduler Branding")  # the cache is not transactional
 
 	# ------------------------------------------------------------------ structure
 	def test_sixteen_fdev_doctypes_exist_in_the_module(self):
@@ -311,8 +311,8 @@ class TestDoctypes(IntegrationTestCase):
 		s = frappe.get_doc("Scheduler Settings")
 		self.assertEqual(
 			(s.week_start, s.time_format, s.default_min_notice_minutes, s.default_window_days,
-			 s.pending_expiry_hours, s.jitsi_base_url, s.show_powered_by, s.log_retention_days),
-			("Monday", "12 h", 60, 30, 48, "https://meet.jit.si", 1, 7),
+			 s.pending_expiry_hours, s.jitsi_base_url, s.show_powered_by),
+			("Monday", "12 h", 60, 30, 48, "https://meet.jit.si", 1),
 		)
 		self.assertTrue(s.default_timezone)
 
@@ -365,8 +365,6 @@ class TestDoctypes(IntegrationTestCase):
 			("jitsi_base_url", "https://user:pw@meet.example.com"),
 			("privacy_policy_url", "javascript:alert(1)"),
 			("embed_allowed_origins", "https://a.example.com/path"),
-			("log_retention_days", 0),
-			("log_retention_days", 91),
 			("default_window_days", 0),
 		):
 			doc = frappe.get_doc("Scheduler Settings")
@@ -531,15 +529,14 @@ class TestDoctypes(IntegrationTestCase):
 
 	# ------------------------------------------------------------------ protected fields (plan §2.4-3)
 	def test_host_cannot_change_user_or_is_active(self):
+		"""Permission level 1: Frappe keeps the stored value of a field the host may not write."""
 		self._as(HOST_A)
 		doc = frappe.get_doc("Scheduler Host", self.ha.name)
 		doc.user = HOST_B
-		with self.assertRaises(frappe.ValidationError):
-			doc.save()
-		doc = frappe.get_doc("Scheduler Host", self.ha.name)
 		doc.is_active = 0
-		with self.assertRaises(frappe.ValidationError):
-			doc.save()
+		doc.save()
+		row = frappe.db.get_value("Scheduler Host", self.ha.name, ["user", "is_active"], as_dict=True)
+		self.assertEqual((row.user, row.is_active), (HOST_A, 1))
 		doc = frappe.get_doc("Scheduler Host", self.ha.name)
 		doc.bio = "<b>Hello</b>"
 		doc.display_name = "Ada Demo"
@@ -558,19 +555,19 @@ class TestDoctypes(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Scheduler Host", self.ha.name, "is_active"), 0)
 
 	def test_host_cannot_change_protected_event_type_fields(self):
+		"""Permission level 1: moving the event type to someone else is refused by the permission hook; the other
+		fields keep their stored values (Frappe resets a field the host may not write)."""
 		self._as(HOST_A)
-		for field, value in (
-			("owner_kind", "Team"),
-			("host", self.hb.name),
-			("team", self.team.name),
-			("route_key", "h/someone/else"),
-			("is_demo", 1),
-		):
+		for field, value in (("owner_kind", "Team"), ("host", self.hb.name)):
 			doc = frappe.get_doc("Scheduler Event Type", self.ev_a.name)
 			doc.set(field, value)
-			with self.assertRaises((frappe.ValidationError, frappe.PermissionError), msg=field):
+			with self.assertRaises(frappe.PermissionError, msg=field):
 				doc.save()
 			frappe.db.rollback()
+		for field, value in (("team", self.team.name), ("route_key", "h/someone/else"), ("is_demo", 1)):
+			doc = frappe.get_doc("Scheduler Event Type", self.ev_a.name)
+			doc.set(field, value)
+			doc.save()
 		row = frappe.db.get_value("Scheduler Event Type", self.ev_a.name, ["host", "route_key", "is_demo"], as_dict=True)
 		self.assertEqual((row.host, row.route_key, row.is_demo), (self.ha.name, "h/t10-host-a/intro", 0))
 		# creating with is_demo set is quietly reset for a host

@@ -137,10 +137,15 @@ class TestAssignmentRuleDoctype(IntegrationTestCase):
 			"Monday\nTuesday\nWednesday\nThursday\nFriday\nSaturday\nSunday",
 		)
 		self.assertEqual(frappe.get_meta("Scheduler Assignment Rule Host").get_field("host").options, "Scheduler Host")
-		roles = {p.role: p for p in meta.permissions}
+		roles = {p.role: p for p in meta.permissions if not p.permlevel}
 		self.assertEqual(set(roles), {"System Manager", "Scheduler Admin"})
 		for p in roles.values():
 			self.assertTrue(p.read and p.write and p.create and p.delete)
+		# the pointer is at permission level 1, which nobody may write (only the engine moves it)
+		self.assertEqual(meta.get_field("last_host").permlevel, 1)
+		pointer = [p for p in meta.permissions if p.permlevel == 1]
+		self.assertEqual({p.role for p in pointer}, {"System Manager", "Scheduler Admin"})
+		self.assertFalse(any(p.write for p in pointer))
 
 	def test_event_type_and_booking_fields(self):
 		ev = frappe.get_meta("Scheduler Event Type")
@@ -192,11 +197,15 @@ class TestAssignmentRuleDoctype(IntegrationTestCase):
 	def test_title_required_and_unique(self):
 		self.assertEqual(str(self.refused("title", title="   ")), "Give the rule a name.")
 		first = self.make()
-		self.assertEqual(str(self.refused("title", title=first.title)), "Another rule has this name. Choose another.")
+		with self.assertRaises(frappe.UniqueValidationError) as ctx:
+			self.make(title=first.title)
+		self.assertEqual(str(ctx.exception), "Another rule has this name. Choose another.")
+		self.assertEqual(ctx.exception.fields, {"title": "Another rule has this name. Choose another."})
 
 	def test_method_must_be_one_of_two(self):
-		self.refused("rule", rule="Weighted Distribution")
-		self.refused("rule", rule="Based on Field")
+		for method in ("Weighted Distribution", "Based on Field"):
+			with self.assertRaises(frappe.ValidationError):
+				self.make(rule=method)
 
 	def test_priority_is_a_whole_number_in_range(self):
 		for value in (-1, 1000, "high", 2.5):
@@ -239,7 +248,8 @@ class TestAssignmentRuleDoctype(IntegrationTestCase):
 	def test_days_valid_and_without_repeats(self):
 		err = self.refused("days", days=[{"day": "Monday"}, {"day": "Friday"}, {"day": "Monday"}])
 		self.assertIn("Monday", str(err))
-		self.refused("days", days=[{"day": "Someday"}])
+		with self.assertRaises(frappe.ValidationError):
+			self.make(days=[{"day": "Someday"}])
 
 	def test_at_least_one_host(self):
 		self.assertEqual(str(self.refused("hosts", hosts=[])), "Add at least one host.")
@@ -272,8 +282,8 @@ class TestAssignmentRuleDoctype(IntegrationTestCase):
 
 	def test_every_wrong_field_is_reported_at_once(self):
 		with self.assertRaises(RuleError) as ctx:
-			self.make(title="", rule="Other", event_types=[{"event_type": self.coll.name}], days=[{"day": "Monday"}, {"day": "Monday"}], hosts=[])
-		self.assertEqual(set(ctx.exception.fields), {"title", "rule", "event_types", "days", "hosts"})
+			self.make(title="", event_types=[{"event_type": self.coll.name}], days=[{"day": "Monday"}, {"day": "Monday"}], hosts=[])
+		self.assertEqual(set(ctx.exception.fields), {"title", "event_types", "days", "hosts"})
 		self.assertEqual(ctx.exception.field, "title")
 		doc = frappe.get_doc(self.data(hosts=[], days=[{"day": "Monday"}, {"day": "Monday"}]))
 		self.assertEqual(set(doc.field_errors()), {"days", "hosts"})
@@ -286,6 +296,7 @@ class TestAssignmentRuleDoctype(IntegrationTestCase):
 
 	# -- pointers -------------------------------------------------------------------------------------------
 	def test_last_host_is_moved_only_by_the_engine(self):
+		frappe.set_user(self.admin)
 		doc = self.make(last_host=self.h3.name)
 		self.assertIsNone(doc.last_host)
 		frappe.db.set_value(RULE, doc.name, "last_host", self.h2.name)
@@ -305,14 +316,17 @@ class TestAssignmentRuleDoctype(IntegrationTestCase):
 		ev.assignment_method = "Weighted Distribution"
 		with self.assertRaises(frappe.ValidationError) as ctx:
 			ev.save()
-		self.assertEqual(str(ctx.exception), "Choose how the host is picked.")
 		ev.reload()
 		ev.assignment_method = ""
 		ev.save()
 		self.assertEqual(ev.assignment_method, "Round Robin")
 
 	def test_event_type_pointer_is_moved_only_by_the_engine(self):
-		ev = _event(self.team.name, "Round robin", [{"host": self.h2.name, "role": "Rotating"}], rr_last_host=self.h2.name)
+		frappe.set_user(self.admin)
+		ev = frappe.get_doc(
+			{"doctype": "Scheduler Event Type", "owner_kind": "Team", "team": self.team.name, "title": f"Demo pointer {_uniq()}",
+			 "kind": "Round robin", "hosts": [{"host": self.h2.name, "role": "Rotating"}], "rr_last_host": self.h2.name}
+		).insert()
 		self.assertIsNone(frappe.db.get_value("Scheduler Event Type", ev.name, "rr_last_host"))
 		frappe.db.set_value("Scheduler Event Type", ev.name, "rr_last_host", self.h2.name)
 		ev.reload()

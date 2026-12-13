@@ -79,6 +79,13 @@ const hostRows = createListResource<{ user: string }>({ doctype: 'Scheduler Host
 const userValue = createResource<{ name?: string; enabled?: number }>({ url: 'frappe.client.get_value' })
 const addRole = createResource({ url: 'frappe.core.doctype.user.user.bulk_add_roles' })
 const removeRole = createResource({ url: 'frappe.core.doctype.user.user.bulk_remove_roles' })
+// A new address is invited like a host (People): Frappe's User Invitation, sent at once, the role given on accepting
+const inviteByEmail = createResource<{
+  invited_emails?: string[]
+  pending_invite_emails?: string[]
+  accepted_invite_emails?: string[]
+  disabled_user_emails?: string[]
+}>({ url: 'frappe.core.api.user_invitation.invite_by_email' })
 
 const data = ref<System | null>(null)
 /** Website Settings is Frappe's Website Manager's: the switches show only to someone who may change it. */
@@ -267,6 +274,24 @@ async function checkNewAdmin(address: string, name: string): Promise<NewAdminChe
   return { user: null }
 }
 
+/** Why the invitation was not sent, or '' when it went out. Frappe sends it at once, so it needs outgoing email. */
+async function inviteAdmin(address: string, name: string): Promise<string> {
+  const health = await api.get<{ email_ready: boolean }>('admin.get_health')
+  if (!health?.email_ready) return __('Outgoing email is not set up yet, so no invitation can be sent. Set up the email account in Settings › Email first.')
+  const r = await inviteByEmail.submit({
+    emails: address,
+    roles: [ADMIN_ROLE],
+    redirect_to_path: '/scheduler',
+    app_name: 'benchpress_scheduler',
+    host_full_name: name,
+  })
+  if (r?.invited_emails?.includes(address)) return ''
+  if (r?.pending_invite_emails?.includes(address)) return __('This address already has an invitation waiting.')
+  if (r?.accepted_invite_emails?.includes(address)) return __('This address already accepted an invitation.')
+  if (r?.disabled_user_emails?.includes(address)) return __('This account is turned off. Turn it on first.')
+  return __('{0} was not invited.', [address])
+}
+
 async function addAdmin() {
   addErrors.value = {}
   addNote.value = ''
@@ -279,22 +304,18 @@ async function addAdmin() {
       addErrors.value = checked.errors
       return
     }
-    let welcome: boolean | null = null
     if (checked.user) {
       await addRole.submit({ users: [checked.user.name], roles: [ADMIN_ROLE] })
+      admins.value = await fetchAdmins()
+      addNote.value = __('{0} is now a Scheduler Admin.', [address])
     } else {
-      // Frappe sends the set-password email itself; whether it can is what get_health already says
-      const health = await api.get<{ email_ready: boolean }>('admin.get_health')
-      await adminUsers.insert.submit({ email: address, first_name: name, enabled: 1, send_welcome_email: 1, roles: [{ role: ADMIN_ROLE }] })
-      welcome = !!health?.email_ready
+      const refused = await inviteAdmin(address, name)
+      if (refused) {
+        addErrors.value = { email: refused }
+        return
+      }
+      addNote.value = __('{0} is invited as a Scheduler Admin. They become one when they accept the email invitation.', [address])
     }
-    admins.value = await fetchAdmins()
-    addNote.value =
-      welcome === null
-        ? __('{0} is now a Scheduler Admin.', [address])
-        : welcome
-          ? __('{0} is now a Scheduler Admin and gets an email to set a password.', [address])
-          : __('{0} is now a Scheduler Admin. No email could be sent: set up email first, then they can use Forgot password on the sign-in page.', [address])
     newEmail.value = ''
     newName.value = ''
   } catch (error) {

@@ -24,6 +24,56 @@ run `bench build --app benchpress_scheduler`.
   `save_outgoing_email` and `send_test_email` are removed. Settings › Email and Settings › System now use Frappe's
   own records (Email Account, Scheduler Settings, User roles, Website Settings). `admin.save_settings` no longer
   changes the Jitsi server, request expiry or the bot-check keys (System Manager only, by field permission level).
+- **Breaking for API callers, demo sites only:** `demo.load.reset` now answers `{demo_day, bookings}` without the
+  `ok` flag. A refusal is still an error, as before.
+- **Google Calendar now connects through Frappe's Connected App, like Gmail.** Before the update, add this
+  redirect address to the Google OAuth client (Google Cloud console › Credentials):
+  `https://<your site>/api/method/frappe.integrations.doctype.connected_app.connected_app.callback/benchpress-scheduler-calendar`.
+  The old address `.../api/method/benchpress_scheduler.api.oauth.google_callback` is gone; remove it once every host
+  has reconnected or the patch has moved their tokens. A System Manager sees both addresses on the Google card.
+- **Migrate moves Google Calendar tokens.** Each host's stored Google tokens move into the Token Cache of the new
+  Connected App "Benchpress Scheduler Calendar" (made from the Google client in Google Settings), and are then removed
+  from Scheduler Connection. A host connection that cannot move (no Google client saved, or no refresh token) is
+  marked "Needs reauth" and its host is asked to connect again. Zoho connections are not touched. Safe to run more
+  than once. The `scopes` field of Scheduler Connection is gone (`bench trim-tables` drops its column).
+- **Breaking for API callers:** `oauth.google_callback` is removed; Google now returns to Frappe's
+  `connected_app.callback`, which this app wraps (`oauth.connected_app_callback`, through
+  `override_whitelisted_methods`) so a failure still lands on `/scheduler/integrations?oauth=failed`. The wrapper
+  applies to every Connected App on the site and stays guest-allowed like Frappe's (a guest is sent to sign in and
+  back); it now refuses a callback whose `state` is missing, wrong or older than 10 minutes, for every Connected App.
+  `integrations.delete_webhook` now answers nothing instead of `{"ok": true}`. The signed-in rate limits of
+  `integrations.*` are Frappe's `rate_limit` (HTTP 429, `RateLimitExceededError`) instead of the `RATE_LIMITED` code.
+- **Breaking for API callers: profiles, schedules, event types, teams, settings, branding and assignment rules are
+  read and saved through Frappe's REST.** Removed: `host.get_profile`, `save_profile`, `list_schedules`,
+  `save_schedule`, `delete_schedule`, `save_event_type`, `duplicate_event_type`, `set_event_type_active`,
+  `delete_event_type`, `list_hosts_for_picker`, `get_team`, `save_team`; `admin.get_settings`, `save_settings`,
+  `get_branding`, `save_branding`, `set_host_active`, `save_assignment_rule`, `delete_assignment_rule`,
+  `set_assignment_rule_enabled`; and the whole `account` module (`get_account`, `save_account`). Upgrade: use
+  `/api/resource/<doctype>` or `frappe.client.get_list`, `get`, `insert`, `set_value` and `delete` on Scheduler Host,
+  Scheduler Schedule, Scheduler Event Type, Scheduler Team, Scheduler Settings, Scheduler Branding, Scheduler
+  Assignment Rule and the person's own User; to copy an event type, `GET /api/v2/document/Scheduler Event Type/<name>/copy`
+  then insert it. The doctype controllers check every field, so a refused save answers HTTP 417 with
+  `sched_error.data.fields = {field: message}` (now a dict everywhere), and the permission hooks keep a host to their
+  own rows as before. A schedule time is sent as `HH:MM` or `24:00`. Deleting a schedule in use or an event type with
+  bookings is refused by the doctype itself. Kept: the reads that join several records (`host.get_dashboard`,
+  `get_booking`, `list_event_types`, `get_event_type`, `get_event_defaults`, `list_teams`, `get_team_counts`,
+  `get_setup_state`, `admin.list_hosts`, `list_invite_states`, `get_health`, `list_assignment_rules`,
+  `get_assignment_rule_options`), the booking actions and `admin.make_me_host`.
+- **Breaking for API callers: hosts are invited with Frappe's User Invitation.** `admin.invite_host` and
+  `admin.resend_invite` are removed. Upgrade: `frappe.core.api.user_invitation.invite_by_email` with
+  `app_name="benchpress_scheduler"`, `roles=["Scheduler Host"]` (or `["Scheduler Admin"]`, System Manager only),
+  `redirect_to_path="/scheduler"` and the optional `host_full_name` and `host_time_zone`; `resend_invitation` (now
+  limited to 3 a day per invitation and 10 an hour per admin), `cancel_invitation` and `get_pending_invitations`. The
+  host profile is made when the person accepts, so a pending invitation has no host row yet. `admin.list_invite_states`
+  rows carry `invitation`. Inviting needs outgoing email: Frappe sends the invitation at once. Hosts invited before the
+  update keep their accounts; Resend sends them an invitation. Migrate adds two fields to User Invitation (fixtures).
+- **Fields only an admin changes are now Frappe permission levels.** A host's own `user`, `is_active` and `is_demo`,
+  and an event type's `owner_kind`, `host`, `team`, `route_key` and `is_demo` are at level 1 (Scheduler Admin and
+  System Manager write, Scheduler Host reads); the Round Robin pointers `rr_last_host` and `last_host` are read-only for
+  everyone. A host who sends one of these through the API now gets the stored value kept instead of an error.
+- **Breaking for API callers: the activity-log retention left Scheduler Settings.** `log_retention_days` is gone;
+  Settings › Workspace edits the Scheduler Job row of Frappe's Log Settings, which only a System Manager may change.
+  The value already moved there in this release; nothing to do.
 - **The built frontend is no longer in git.** `bench get-app`, `bench update` and `bench build` build it (a
   `package.json` at the app root runs `yarn build` in `frontend/`), with the Node and Yarn the bench already has.
   After a `git pull` by hand, run `bench build --app benchpress_scheduler`, or `/scheduler` and `/book` stay on the
@@ -75,6 +125,9 @@ run `bench build --app benchpress_scheduler`.
 
 ### Added
 
+- **Background jobs that do not run.** When background jobs are switched on but no worker runs them (the
+  every-minute job is overdue), Health and the admin dashboard say "Background jobs are not running" and ask whoever
+  runs the server to check the background workers. `admin.get_health` has a new `jobs_stalled` key.
 - **Built to scale.** Tested with 1,000 hosts and 1,000,000 bookings (see [Scale](docs/SCALE.md)): booking lists,
   dashboards, free times and reports read through indexes; lists show "10,000+" past ten thousand; a 2-year report no
   longer overloads the database. Event types take up to 50 hosts, like assignment rules.

@@ -35,7 +35,8 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 import frappe
-from frappe.utils import cint
+from frappe.installer import update_site_config
+from frappe.utils import cint, create_batch
 
 from benchpress_scheduler.demo import data as D
 from benchpress_scheduler.engine import booking as eng
@@ -44,6 +45,7 @@ from benchpress_scheduler.engine.validation import utcnow
 APP = "benchpress_scheduler"
 PASSWORD_ENV = "SCHED_DEMO_PASSWORD"
 STAFF_ROLE = "System Manager"
+IN_BATCH = 1000
 
 
 # --------------------------------------------------------------------------------------------- guards
@@ -78,8 +80,7 @@ def _from_command_line() -> bool:
 
 def _require_staff() -> None:
 	"""System Manager (or Administrator, which `bench execute` runs as). A Scheduler Admin is the client's admin."""
-	user = frappe.session.user
-	if user != "Administrator" and STAFF_ROLE not in frappe.get_roles(user):
+	if STAFF_ROLE not in frappe.get_roles(frappe.session.user):  # Administrator holds every role
 		_refuse(frappe._("Only a System Manager can load or reset demo data."))
 
 
@@ -102,17 +103,13 @@ def _site_config_path() -> str:
 
 
 def _edit_site_config(set_keys: dict | None = None, drop_keys: tuple = ()) -> None:
-	path = _site_config_path()
-	with open(path) as fh:
-		conf = json.load(fh)
-	for k, v in (set_keys or {}).items():
-		conf[k] = v
-		frappe.local.conf[k] = v
-	for k in drop_keys:
-		conf.pop(k, None)
-		frappe.local.conf.pop(k, None)
-	with open(path, "w") as fh:
-		json.dump(conf, fh, indent=1, sort_keys=True)
+	"""Through Frappe's locked, atomic writer; this process's own copy of the config follows at once."""
+	for key, value in (set_keys or {}).items():
+		update_site_config(key, value, site_config_path=_site_config_path())
+		frappe.local.conf[key] = value
+	for key in drop_keys:
+		update_site_config(key, "None", site_config_path=_site_config_path())  # "None" removes the key
+		frappe.local.conf.pop(key, None)
 
 
 # ------------------------------------------------------------------------------------------ workspace zone
@@ -199,7 +196,8 @@ def _app_doctypes() -> list[str]:
 
 
 def _kill(doctype: str, names) -> int:
-	names = [n for n in names if frappe.db.exists(doctype, n)]
+	names = list(names)
+	names = frappe.get_all(doctype, filters={"name": ("in", names)}, pluck="name") if names else []
 	for n in names:
 		frappe.delete_doc(doctype, n, force=True, ignore_permissions=True, delete_permanently=True)
 	if names:
@@ -302,8 +300,8 @@ def _delete_scope(s: dict) -> dict:
 	n["event_types"] = _kill("Scheduler Event Type", s["events"])
 	n["webhooks"] = _kill("Scheduler Webhook", s["webhooks"])
 	n["teams"] = _kill("Scheduler Team", s["teams"])
-	for h in s["hosts"]:
-		frappe.db.set_value("Scheduler Host", h, "default_schedule", None, update_modified=False)
+	if s["hosts"]:
+		frappe.db.set_value("Scheduler Host", {"name": ("in", s["hosts"])}, "default_schedule", None, update_modified=False)
 	n["schedules"] = _kill("Scheduler Schedule", s["schedules"])
 	n["hosts"] = _kill("Scheduler Host", s["hosts"])
 	return n
@@ -314,7 +312,9 @@ def _wipe(*, delete_users: bool, reset_branding: bool) -> dict:
 	included; the four core users only when `delete_users` (remove)."""
 	n = _delete_scope(_demo_scope())
 	n["email_queue"] = _wipe_email_queue()
-	n["story_users"] = _kill("User", [e for e in D.STORY_INVITES if e not in D.USER_EMAILS])
+	story = [e for e in D.STORY_INVITES if e not in D.USER_EMAILS]
+	n["story_invitations"] = _kill("User Invitation", frappe.get_all("User Invitation", filters={"email": ("in", story)}, pluck="name"))
+	n["story_users"] = _kill("User", story)
 	if delete_users:  # a reload clears the keys only once it has succeeded (_rebuild)
 		n["provider_keys"] = _clear_provider_keys()
 	if frappe.db.exists("Email Account", D.OUTBOX_ACCOUNT):
@@ -367,14 +367,22 @@ def _wipe_email_queue() -> int:
 	)
 	queued |= set(_ids("Email Queue", {"sender": ("like", f"%demo%@{D.DOMAIN}")}))
 	# mail to other invitees (a reviewer booked a demo event as x@example.com) for a booking that is gone now
-	for q in frappe.get_all(
+	booking_mail = frappe.get_all(
 		"Email Queue", filters={"reference_doctype": "Scheduler Booking"}, fields=["name", "reference_name"], limit_page_length=0
-	):
-		if q.reference_name and not frappe.db.exists("Scheduler Booking", q.reference_name):
-			if frappe.db.exists("Email Queue Recipient", {"parent": q.name, "recipient": ("like", f"%@{D.DOMAIN}")}):
-				queued.add(q.name)
-	for name in queued:
-		if frappe.db.exists("Email Queue", name):
+	)
+	referenced = list({q.reference_name for q in booking_mail if q.reference_name})
+	alive = set()
+	for batch in create_batch(referenced, IN_BATCH):
+		alive.update(frappe.get_all("Scheduler Booking", filters={"name": ("in", batch)}, pluck="name"))
+	orphans = [q.name for q in booking_mail if q.reference_name and q.reference_name not in alive]
+	for batch in create_batch(orphans, IN_BATCH):
+		queued.update(
+			frappe.get_all(
+				"Email Queue Recipient", filters={"parent": ("in", batch), "recipient": ("like", f"%@{D.DOMAIN}")}, pluck="parent"
+			)
+		)
+	for batch in create_batch(list(queued), IN_BATCH):
+		for name in frappe.get_all("Email Queue", filters={"name": ("in", batch)}, pluck="name"):
 			frappe.delete_doc("Email Queue", name, force=True, ignore_permissions=True, delete_permanently=True)
 	return len(queued)
 
@@ -915,7 +923,7 @@ def reset(with_branding: bool = False) -> dict:
 		return info
 
 	info = _as_administrator(go)
-	return {"ok": True, "demo_day": info["demo_day"], "bookings": info["booked"]}
+	return {"demo_day": info["demo_day"], "bookings": info["booked"]}
 
 
 # ------------------------------------------------------------------------------- story and first run (T-20)

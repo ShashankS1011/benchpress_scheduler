@@ -17,13 +17,13 @@ When the meeting cannot be created the booking stays Confirmed (nothing here tou
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime
 
 import frappe
 
 from benchpress_scheduler.engine import booking as engine
+from benchpress_scheduler.engine.validation import get_json_field
 from benchpress_scheduler.integrations import jitsi, zoho_dc, zoho_oauth
 from benchpress_scheduler.integrations.base import ProviderError
 from benchpress_scheduler.integrations.zoho_calendar import _clean, _connection_doc, _json
@@ -45,13 +45,9 @@ def _first(*values):
 
 def user_info(conn_name: str) -> dict:
 	"""``{zsoid, zuid, label}`` of the connected Zoho Meeting user (cached an hour)."""
-	key = frappe.cache.make_key(f"sched_zoho_meeting_user:{conn_name}")
-	cached = frappe.cache.get(key)
-	if cached:
-		try:
-			return json.loads(cached)
-		except ValueError:
-			pass
+	key = f"sched_zoho_meeting_user:{conn_name}"
+	if cached := frappe.cache.get_value(key):
+		return cached
 	body = _json(zoho_oauth.call(conn_name, "GET", "/user.json", base="meeting"))
 	details = body.get("userDetails") if isinstance(body.get("userDetails"), dict) else body
 	zsoid = str(_first(details.get("zsoid"), details.get("orgId")))
@@ -60,7 +56,7 @@ def user_info(conn_name: str) -> dict:
 		raise ProviderError("bad_response", False, "Zoho Meeting did not return the organisation id.")
 	label = str(_first(details.get("primaryEmailAddress"), details.get("email"), details.get("displayName")))[:140]
 	info = {"zsoid": zsoid, "zuid": zuid if _ID_RE.match(zuid) else "", "label": label}
-	frappe.cache.set(key, json.dumps(info), ex=USER_TTL_SECONDS)  # nosemgrep: frappe-cache-breaks-multitenancy
+	frappe.cache.set_value(key, info, expires_in_sec=USER_TTL_SECONDS)
 	return info
 
 
@@ -68,7 +64,7 @@ def live_check(conn_name: str) -> str | None:
 	"""The live test for Meeting: read the Zoho Meeting user. On success records the data centre in
 	``zoho_meeting_verified_dcs`` (this is what switches "Zoho Meeting" on in the event type editor) and returns the
 	account label."""
-	frappe.cache.delete_value(frappe.cache.make_key(f"sched_zoho_meeting_user:{conn_name}"))
+	frappe.cache.delete_value(f"sched_zoho_meeting_user:{conn_name}")
 	info = user_info(conn_name)
 	dc = frappe.db.get_value(CONNECTION, conn_name, "dc") or zoho_dc.DEFAULT_DC
 	zoho_oauth.record_verified_dc(MEETING_VERIFIED, dc)
@@ -120,14 +116,6 @@ class ZohoMeeting:
 # --------------------------------------------------------------------------- job
 
 
-def _external(booking) -> dict:
-	try:
-		data = json.loads(booking.get("external") or "{}")
-	except (TypeError, ValueError):
-		return {}
-	return data if isinstance(data, dict) else {}
-
-
 def _active_mates(booking) -> list:
 	return [m for m in engine.session_siblings(booking.session_key, exclude=booking.name)]
 
@@ -137,7 +125,7 @@ def _session_meeting(booking) -> tuple:
 	if booking.get("kind") != "Group" or not booking.get("session_key"):
 		return None, ""
 	for m in frappe.get_all(BOOKING, filters={"session_key": booking.session_key, "name": ["!=", booking.name]}, fields=["name", "external"]):
-		key = _external(m).get(KEY_EXTERNAL, "")
+		key = get_json_field(m.get("external")).get(KEY_EXTERNAL, "")
 		if key:
 			return m.name, key
 	return None, ""
@@ -200,7 +188,7 @@ def run_job(job) -> dict:
 	if conn.status != "Active":
 		raise ProviderError("needs_reauth", False, "Zoho needs to be connected again.")
 	adapter = ZohoMeeting()
-	key = _external(booking).get(KEY_EXTERNAL, "")
+	key = get_json_field(booking.get("external")).get(KEY_EXTERNAL, "")
 	if job.action == "cancelled":
 		holder = None
 		if not key:  # a group session's one meeting may be stored on another (cancelled) seat

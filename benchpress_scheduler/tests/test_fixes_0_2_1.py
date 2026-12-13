@@ -3,10 +3,13 @@
 Run: bench --site scheduler.localhost run-tests --app benchpress_scheduler --module benchpress_scheduler.tests.test_fixes_0_2_1
 """
 
+from datetime import timedelta
 from unittest import mock
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import now_datetime
+from frappe.utils.scheduler import get_scheduler_tick
 
 from benchpress_scheduler.api import admin as admin_api
 from benchpress_scheduler.api import host as host_api
@@ -42,6 +45,13 @@ class TestSchedulerPaused(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
 
+	def stamp_sweep(self, minutes_ago: int) -> None:
+		"""When the scheduler last queued the sweep (rolled back in tearDown)."""
+		frappe.db.set_value(
+			"Scheduled Job Type", {"method": health.SWEEP_METHOD}, "last_execution",
+			now_datetime() - timedelta(minutes=minutes_ago), update_modified=False,
+		)
+
 	def state(self, disabled=False, **conf):
 		"""(scheduler_state, get_health as the admin, dashboard warnings of the admin and of a host)."""
 		with (
@@ -69,6 +79,35 @@ class TestSchedulerPaused(IntegrationTestCase):
 		self.assertIn("scheduler_paused", admin_w)
 		self.assertNotIn("scheduler_off", admin_w)
 		self.assertFalse({"scheduler_off", "scheduler_paused"} & set(host_w))  # admins only
+
+	def running(self):
+		"""Switched on and not held, whatever this test site's own scheduler switch says."""
+		return (
+			mock.patch.object(frappe.local, "conf", site_conf(drop=HELD)),
+			mock.patch("frappe.utils.scheduler.is_scheduler_disabled", return_value=False),
+		)
+
+	def test_a_due_sweep_that_has_not_run_is_jobs_stalled_not_paused(self):
+		"""Workers down or backed up: Frappe's own check (30 scheduler ticks), reported apart from "paused"."""
+		self.stamp_sweep(30 * get_scheduler_tick() // 60 + 5)
+		conf, switch = self.running()
+		with conf, switch:
+			self.assertEqual(health.scheduler_state(), "running")
+			self.assertFalse(health.scheduler_paused())
+			self.assertTrue(health.jobs_stalled())
+
+	def test_a_recent_sweep_is_not_stalled(self):
+		self.stamp_sweep(1)
+		conf, switch = self.running()
+		with conf, switch:
+			self.assertFalse(health.jobs_stalled())
+
+	def test_switched_off_or_paused_is_not_reported_as_stalled(self):
+		self.stamp_sweep(30 * get_scheduler_tick() // 60 + 5)
+		with mock.patch("frappe.utils.scheduler.is_scheduler_disabled", return_value=True):
+			self.assertFalse(health.jobs_stalled())
+		with mock.patch.object(frappe.local, "conf", site_conf(drop=HELD, pause_scheduler=1)):
+			self.assertFalse(health.jobs_stalled())
 
 	def test_maintenance_mode_is_paused(self):
 		state, res, admin_w, _ = self.state(maintenance_mode=1)

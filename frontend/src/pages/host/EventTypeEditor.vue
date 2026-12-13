@@ -17,6 +17,7 @@
 // UiAlertDialog (ux spec section 9, row 14).
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { UiAlertDialog, UiButton, UiCollapsible, UiDataState, UiLink, UiTabs, UiTooltip, type UiDataStatus, type UiTab } from '@/components/ui'
 import DetailsTab, { type TeamLite } from '@/components/host/eventtype/DetailsTab.vue'
@@ -38,6 +39,7 @@ import {
   tabOf,
   toPayload,
   validate,
+  withoutOwner,
   TEAM_KINDS,
   type EventTypeForm,
   type FieldErrors,
@@ -47,8 +49,15 @@ import { findTemplate } from '@/lib/templates'
 import { __ } from '@/i18n'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { getMyHost } from '@/lib/myHost'
 import { connection } from '@/stores/ui'
 import { loadSetup } from '@/stores/setup'
+
+const EVENT_TYPE = 'Scheduler Event Type'
+const scheduleList = createResource<{ name: string; title?: string }[]>({ url: 'frappe.client.get_list', method: 'GET' })
+const hostList = createResource<PickerHost[]>({ url: 'frappe.client.get_list', method: 'GET' })
+const insertDoc = createResource<{ name: string }>({ url: 'frappe.client.insert' })
+const setValue = createResource<{ name: string }>({ url: 'frappe.client.set_value' })
 
 const route = useRoute()
 const router = useRouter()
@@ -119,9 +128,9 @@ onBeforeUnmount(() => window.clearTimeout(slowTimer))
 async function loadSupport() {
   const [t, s, l, h] = await Promise.allSettled([
     api.get<TeamLite[]>('host.list_teams'),
-    api.get<{ name: string; title?: string }[]>('host.list_schedules'),
+    scheduleList.fetch({ doctype: 'Scheduler Schedule', fields: ['name', 'title'], order_by: 'is_default desc, creation asc', limit_page_length: 100 }),
     api.get<LocationOption[]>('integrations.get_location_options'),
-    api.get<PickerHost[]>('host.list_hosts_for_picker'),
+    hostList.fetch({ doctype: 'Scheduler Host', fields: ['name', 'display_name', 'photo'], filters: { is_active: 1 }, order_by: 'display_name asc', limit_page_length: 500 }),
   ])
   teams.value = t.status === 'fulfilled' && Array.isArray(t.value) ? t.value : []
   schedules.value = s.status === 'fulfilled' && Array.isArray(s.value) ? s.value.map((x) => ({ value: x.name, label: x.title || x.name })) : []
@@ -319,7 +328,11 @@ async function save() {
   saving.value = true
   const creating = isNew.value
   try {
-    const rec = await api.post<Record<string, any>>('host.save_event_type', { event_type: toPayload(form) })
+    const payload = toPayload(form)
+    const written = creating
+      ? await insertDoc.submit({ doc: { ...payload, doctype: EVENT_TYPE, ...(payload.owner_kind === 'Host' ? { host: await getMyHost() } : {}) } })
+      : await setValue.submit({ doctype: EVENT_TYPE, name: form.name, fieldname: withoutOwner(payload) })
+    const rec = await api.get<Record<string, any>>('host.get_event_type', { name: written?.name || form.name })
     const saved = fromServer(rec)
     setForm(saved)
     errors.value = {}

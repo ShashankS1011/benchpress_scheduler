@@ -83,7 +83,7 @@ describe('assignment rule model', () => {
     ])
   })
 
-  it('builds the save body: names, answers by question type, days Monday first, hosts in order', () => {
+  it('builds the record: child rows, answers by question type one per line, days Monday first, hosts in order', () => {
     const f = form({
       name: 'R1',
       title: ' Hardware questions ',
@@ -95,18 +95,17 @@ describe('assignment rule model', () => {
       hosts: [{ host: 'H2', display_name: 'Two' }, { host: 'H1', display_name: 'One' }],
     })
     expect(payload(OPTS, f)).toEqual({
-      name: 'R1',
       title: 'Hardware questions',
       rule: 'Round Robin',
       priority: 10,
-      event_types: ['ET1'],
+      event_types: [{ event_type: 'ET1' }],
       question_key: 'product',
-      answer_values: ['Hardware'],
-      days: ['Monday', 'Sunday'],
-      hosts: ['H2', 'H1'],
+      answer_values: 'Hardware',
+      days: [{ day: 'Monday' }, { day: 'Sunday' }],
+      hosts: [{ host: 'H2' }, { host: 'H1' }],
     })
     const t = form({ event_types: ['ET1'], question_key: 'notes', answers_text: 'VIP\n vip \nPress\n' })
-    expect(payload(OPTS, t).answer_values).toEqual(['VIP', 'Press'])
+    expect(payload(OPTS, t).answer_values).toBe('VIP\nPress')
   })
 
   it('reads a saved rule back into the form and tells changes', () => {

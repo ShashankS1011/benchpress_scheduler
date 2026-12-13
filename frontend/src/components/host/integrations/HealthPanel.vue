@@ -17,6 +17,7 @@ export interface Health {
   email_ready: boolean
   scheduler_enabled: boolean
   scheduler_paused?: boolean // switched on but held (pause_scheduler or maintenance mode): nothing runs either
+  jobs_stalled?: boolean // running, but the every-minute job has not run: no background worker takes the jobs
   mail_failed_7d: number
   mail_waiting: number
   calendars_to_reconnect: { host?: string; display_name: string; provider: string }[]
@@ -65,17 +66,21 @@ const checks = computed<Check[]>(() => {
     },
     {
       key: 'scheduler',
-      ok: h.scheduler_enabled && !h.scheduler_paused,
+      ok: h.scheduler_enabled && !h.scheduler_paused && !h.jobs_stalled,
       title: !h.scheduler_enabled
         ? __('Background jobs are off')
         : h.scheduler_paused
           ? __('Background jobs are paused')
-          : __('Background jobs are running'),
+          : h.jobs_stalled
+            ? __('Background jobs are not running')
+            : __('Background jobs are running'),
       detail: !h.scheduler_enabled
         ? __('Reminders are not sent, unanswered requests do not expire and meetings are not marked done. Ask whoever runs the server to turn on the scheduler.')
         : h.scheduler_paused
           ? __('Reminders are not sent, unanswered requests do not expire and meetings are not marked done until they start again. Ask whoever runs the server to start them again.')
-          : '',
+          : h.jobs_stalled
+            ? __('Reminders are not sent, unanswered requests do not expire and meetings are not marked done until they run again. Ask whoever runs the server to check the background workers.')
+            : '',
     },
     {
       key: 'mail',

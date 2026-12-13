@@ -23,7 +23,11 @@ add_to_apps_screen = [
 ]
 
 # Installation: roles and defaults are created in code, idempotent (plan §8.3-11).
-after_install = "benchpress_scheduler.setup.install.after_install"
+after_install = [
+	"benchpress_scheduler.setup.install.after_install",
+	# Frappe marks patches done on install without running them; this one is wanted on a new site too
+	"benchpress_scheduler.patches.oauth_self_registration_off.execute",
+]
 after_migrate = "benchpress_scheduler.setup.install.after_migrate"
 after_uninstall = "benchpress_scheduler.setup.install.after_uninstall"
 
@@ -47,35 +51,22 @@ after_request = ["benchpress_scheduler.security.headers.apply"]
 
 # Branding on web pages
 update_website_context = ["benchpress_scheduler.branding.update_website_context"]
-clear_cache = ["benchpress_scheduler.branding.clear_cache"]
 
-# DocType permission hooks, one pair per doctype of plan §2.4
+# DocType permission hooks for the doctypes a host is narrowed on (plan §2.4); the admin-only ones need none
 permission_query_conditions = {
-	"Scheduler Settings": "benchpress_scheduler.permissions.settings_query",
-	"Scheduler Branding": "benchpress_scheduler.permissions.branding_query",
-	"Scheduler Integration Settings": "benchpress_scheduler.permissions.integration_settings_query",
 	"Scheduler Host": "benchpress_scheduler.permissions.host_query",
 	"Scheduler Schedule": "benchpress_scheduler.permissions.schedule_query",
 	"Scheduler Team": "benchpress_scheduler.permissions.team_query",
 	"Scheduler Event Type": "benchpress_scheduler.permissions.event_type_query",
 	"Scheduler Booking": "benchpress_scheduler.permissions.booking_query",
-	"Scheduler Connection": "benchpress_scheduler.permissions.connection_query",
-	"Scheduler Job": "benchpress_scheduler.permissions.job_query",
-	"Scheduler Webhook": "benchpress_scheduler.permissions.webhook_query",
 }
 
 has_permission = {
-	"Scheduler Settings": "benchpress_scheduler.permissions.settings_permission",
-	"Scheduler Branding": "benchpress_scheduler.permissions.branding_permission",
-	"Scheduler Integration Settings": "benchpress_scheduler.permissions.integration_settings_permission",
 	"Scheduler Host": "benchpress_scheduler.permissions.host_permission",
 	"Scheduler Schedule": "benchpress_scheduler.permissions.schedule_permission",
 	"Scheduler Team": "benchpress_scheduler.permissions.team_permission",
 	"Scheduler Event Type": "benchpress_scheduler.permissions.event_type_permission",
 	"Scheduler Booking": "benchpress_scheduler.permissions.booking_permission",
-	"Scheduler Connection": "benchpress_scheduler.permissions.connection_permission",
-	"Scheduler Job": "benchpress_scheduler.permissions.job_permission",
-	"Scheduler Webhook": "benchpress_scheduler.permissions.webhook_permission",
 }
 
 # R-09: mail held back while email was not set up is sent once an outgoing account is saved
@@ -83,6 +74,11 @@ has_permission = {
 _REPORTS_CHANGED = {
 	"on_update": "benchpress_scheduler.api.report_cache.clear",
 	"on_trash": "benchpress_scheduler.api.report_cache.clear",
+}
+# a saved or deleted host or team also drops the request cache of permissions._my_host and _my_teams
+_REACH_CHANGED = {
+	"on_update": ["benchpress_scheduler.api.report_cache.clear", "benchpress_scheduler.permissions.reset_reach_cache"],
+	"on_trash": ["benchpress_scheduler.api.report_cache.clear", "benchpress_scheduler.permissions.reset_reach_cache"],
 }
 doc_events = {
 	"Email Account": {
@@ -92,10 +88,19 @@ doc_events = {
 	},
 	# without it Frappe's home page check clears home_page = product on the save that turns the page on
 	"Website Settings": {"before_validate": "benchpress_scheduler.landing.allow_home_page"},
+	# Settings › Profile saves the person's own User through frappe.client
+	"User": {"before_validate": "benchpress_scheduler.user_account.check_own_account"},
+	# the lock-out guard (sign_in_guard.py): Frappe guards only the System Settings path, and counts incomplete keys
+	"System Settings": {"before_validate": "benchpress_scheduler.sign_in_guard.check_system_settings"},
+	"Social Login Key": {
+		"validate": "benchpress_scheduler.sign_in_guard.check_provider_save",
+		"on_trash": "benchpress_scheduler.sign_in_guard.check_provider_delete",
+	},
+	"LDAP Settings": {"validate": "benchpress_scheduler.sign_in_guard.check_ldap_settings"},
 	"Scheduler Booking": _REPORTS_CHANGED,
 	"Scheduler Event Type": _REPORTS_CHANGED,
-	"Scheduler Host": _REPORTS_CHANGED,
-	"Scheduler Team": _REPORTS_CHANGED,
+	"Scheduler Host": _REACH_CHANGED,
+	"Scheduler Team": _REACH_CHANGED,
 }
 
 scheduler_events = {
@@ -107,6 +112,33 @@ scheduler_events = {
 }
 
 default_log_clearing_doctypes = {"Scheduler Job": [7]}
+
+# Hosts and admins are invited with Frappe's User Invitation (invites.py)
+user_invitation = {
+	"allowed_roles": {
+		"Scheduler Admin": ["Scheduler Host"],
+		"System Manager": ["Scheduler Admin", "Scheduler Host"],
+	},
+	"extra_invite_params": ["host_full_name", "host_time_zone"],
+	"after_accept": ["benchpress_scheduler.invites.after_accept"],
+}
+override_whitelisted_methods = {
+	# Frappe's resend has no limit (invites.py)
+	"frappe.core.api.user_invitation.resend_invitation": "benchpress_scheduler.invites.resend_invitation",
+	# Google returns to Frappe's OAuth callback, which raises on a bad state or token answer; this one redirects
+	# to the integrations page for the app's own two Google apps and leaves any other one to Frappe.
+	"frappe.integrations.doctype.connected_app.connected_app.callback": "benchpress_scheduler.api.oauth.connected_app_callback",
+}
+# The invitation email shows this address instead of Frappe's method path
+website_redirects = [
+	{
+		"source": r"/invite/([0-9a-f]+)",
+		"target": r"/api/method/frappe.core.api.user_invitation.accept_invitation?key=\1",
+	},
+]
+fixtures = [
+	{"dt": "Custom Field", "filters": [["name", "in", ["User Invitation-host_full_name", "User Invitation-host_time_zone"]]]},
+]
 
 # Account emails in the Scheduler look (notify/account_mail.py): the templates read the brand through this method, and
 # the welcome / set-password email gets the workspace's subject.

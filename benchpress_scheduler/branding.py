@@ -1,8 +1,7 @@
 """Branding record helpers (plan §2.2, R-BRD-01, R-BRD-02).
 
-Pattern of CARE:benchpress_care/branding.py: the single is cached for 5 minutes, text, colours and
-URLs are sanitised again on the way out, and guests get a public subset only. The cache is cleared
-whenever the record is saved and on `clear_cache`.
+The single is read through Frappe's document cache (cleared on save, after commit); text, colours and URLs are
+sanitised again on the way out, and guests get a public subset only.
 """
 
 import re
@@ -12,8 +11,6 @@ from frappe.utils import escape_html
 
 from benchpress_scheduler.notify.brand import DEFAULT_ACCENT, DEFAULT_PRIMARY
 
-CACHE_KEY = "benchpress_scheduler:branding"
-CACHE_SECONDS = 300
 DEFAULTS = {
 	"organisation_name": "Benchpress Scheduler",
 	"short_name": "Scheduler",
@@ -61,29 +58,14 @@ def _clean(row: dict) -> dict:
 
 
 def get_branding() -> dict:
-	"""The full record (host app, mail). Cached 5 minutes."""
-	cached = frappe.cache.get_value(CACHE_KEY)
-	if cached:
-		return cached
-	try:
-		row = frappe.db.get_singles_dict("Scheduler Branding") or {}
-	except Exception:
-		frappe.clear_last_message()
-		row = {}
-	out = _clean(row)
-	frappe.cache.set_value(CACHE_KEY, out, expires_in_sec=CACHE_SECONDS)
-	return out
+	"""The full record (host app, mail)."""
+	return _clean(frappe.get_cached_doc("Scheduler Branding").as_dict())
 
 
 def get_public_branding() -> dict:
 	"""What a guest may see: no footer text, no internal fields."""
 	branding = get_branding()
 	return {key: branding[key] for key in PUBLIC_KEYS}
-
-
-def clear_cache():
-	"""clear_cache hook and on_update of the record."""
-	frappe.cache.delete_value(CACHE_KEY)
 
 
 def update_website_context(context):
@@ -95,11 +77,7 @@ def update_website_context(context):
 	context["logo"] = branding["logo"] or DEFAULT_MARK
 	context["favicon"] = branding["favicon"] or DEFAULT_FAVICON
 	context["brand_html"] = escape_html(name)
-	try:
-		show = frappe.db.get_single_value("Scheduler Settings", "show_powered_by")
-	except Exception:
-		frappe.clear_last_message()
-		show = 1
+	show = frappe.get_cached_doc("Scheduler Settings").show_powered_by
 	powered = "Powered by Benchpress Scheduler"
 	if show in (0, "0"):
 		line = name

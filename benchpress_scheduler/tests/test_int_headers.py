@@ -66,7 +66,7 @@ class TestHeaders(IntegrationTestCase):
 			self.assert_denied(run(path))
 
 	def test_row1_host_admin_and_integration_api_are_denied(self):
-		for name in ("host.get_dashboard", "admin.get_settings", "integrations.get_cards"):
+		for name in ("host.get_dashboard", "admin.get_health", "integrations.get_cards"):
 			self.assert_denied(run(f"/api/method/benchpress_scheduler.api.{name}"))
 
 	def test_row1_matches_whole_segments_and_ignores_case_and_dots(self):

@@ -30,6 +30,8 @@ import frappe
 from frappe.utils import cint, get_request_host
 
 from benchpress_scheduler.api._common import SCHEDULER_ROLES
+from benchpress_scheduler.branding import _url as branding_url
+from benchpress_scheduler.branding import get_public_branding
 from benchpress_scheduler.security.headers import page_nonce
 
 WELCOME = "welcome"
@@ -90,37 +92,35 @@ def no_role_home_page(user: str, roles) -> str | None:
 
 
 def _show_powered_by() -> bool:
-	from benchpress_scheduler.www.scheduler import _single
-
-	value = _single("Scheduler Settings").get("show_powered_by")
+	value = frappe.get_cached_doc("Scheduler Settings").get("show_powered_by")
 	return bool(cint(1 if value in (None, "") else value))
 
 
-def _safe_icon(value) -> str:
-	from benchpress_scheduler.branding import _url
+def _is_safe_link(url: str) -> bool:
+	return url.startswith("https://") or (url.startswith("/") and not url.startswith("//"))
 
-	return _url(value)
+
+def _provider_icons(names: list[str]) -> dict[str, str]:
+	"""The image icon of each provider, in one query (Frappe's context carries icon HTML, never passed on)."""
+	if not names:
+		return {}
+	rows = frappe.get_all("Social Login Key", filters={"name": ("in", names)}, fields=["name", "icon"])
+	return {str(row.name): branding_url(row.icon) for row in rows}
 
 
 def _providers(context) -> list[dict]:
 	"""The social logins Frappe's context offers, as plain data: a name, the sign-in address and an image URL when
-	the provider has one. Frappe's icon HTML is never passed on (the page renders text, never HTML)."""
+	the provider has one, sorted A to Z by the name on the button (Frappe hands them over by record name)."""
+	logins = [p for p in context.get("provider_logins") or [] if _is_safe_link(str(p.get("auth_url") or ""))]
+	icons = _provider_icons([str(p.get("name") or "") for p in logins])
 	out = []
-	for p in context.get("provider_logins") or []:
-		url = str(p.get("auth_url") or "")
-		if not (url.startswith("https://") or (url.startswith("/") and not url.startswith("//"))):
-			continue
+	for p in logins:
 		name = str(p.get("name") or "")
 		label = str(p.get("provider_name") or "")
 		if not label or label == "Custom":
 			label = name
-		try:
-			icon = _safe_icon(frappe.db.get_value("Social Login Key", name, "icon"))
-		except Exception:
-			frappe.clear_last_message()
-			icon = ""
-		out.append({"name": name[:140], "label": label[:140], "url": url, "icon": icon})
-	return out
+		out.append({"name": name[:140], "label": label[:140], "url": str(p["auth_url"]), "icon": icons.get(name, "")})
+	return sorted(out, key=lambda provider: provider["label"].casefold())
 
 
 def _ldap_method(context) -> str:
@@ -149,7 +149,7 @@ def login_settings(context) -> dict:
 
 def apply(context, page: str, auth: dict) -> None:
 	"""Put the auth shell's boot object, the language and the CSP nonce on `context`."""
-	from benchpress_scheduler.www.scheduler import get_branding, site_lang
+	from benchpress_scheduler.www.scheduler import site_lang
 
 	user = frappe.session.user
 	lang = site_lang()
@@ -158,7 +158,7 @@ def apply(context, page: str, auth: dict) -> None:
 			"kind": "auth",
 			"page": page,
 			"user": user,
-			"branding": get_branding(),
+			"branding": get_public_branding(),
 			"show_powered_by": _show_powered_by(),
 			"lang": lang,
 			"auth": auth,

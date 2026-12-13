@@ -7,6 +7,8 @@
 * calendars to reconnect: hosts whose Google or Zoho calendar connection is no longer accepted;
 * the Frappe scheduler: off (switched off) or paused (``pause_scheduler`` or maintenance mode, as during an update)
   means no reminders, no expiry of requests, no Completed, no recovery of lost jobs;
+* scheduled jobs not running: switched on and not paused, but the every-minute sweep is due and has not run for a
+  while, so no background worker is taking scheduled jobs or their queue is backed up. Same effect as above;
 * the address in links: mail is written by a background job, which has no browser request to take the address
   from. Without `host_name` in the site config Frappe falls back to `http://<site name>:<port>`, so every link in
   a confirmation (the booking, reschedule, cancel) would point there.
@@ -17,6 +19,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import frappe
+from frappe.utils import add_to_date
 
 from benchpress_scheduler.engine.validation import utcnow
 
@@ -24,6 +27,7 @@ JOB = "Scheduler Job"
 FAILED_WINDOW = timedelta(days=7)
 WAITING_AFTER = timedelta(hours=1)
 NOT_SET_UP = "no_outgoing_email:%"
+SWEEP_METHOD = "benchpress_scheduler.jobs.tasks.sweep"
 
 
 def scheduler_enabled() -> bool:
@@ -38,6 +42,22 @@ def scheduler_paused() -> bool:
 	from frappe.utils.scheduler import is_scheduler_disabled, is_scheduler_inactive
 
 	return is_scheduler_inactive(verbose=False) and not is_scheduler_disabled(verbose=False)
+
+
+def jobs_stalled() -> bool:
+	"""True when the scheduler is running but the every-minute sweep is due and has not run for 30 scheduler ticks:
+	no background worker takes scheduled jobs, or their queue is backed up. It is Frappe's own "oldest unscheduled
+	job" check (System Health Report, ``fetch_scheduler``) for this one job: a worker stamps
+	``Scheduled Job Type.last_execution`` (system time) when it runs the job, not when the scheduler queues it."""
+	from frappe.utils.scheduler import get_scheduler_tick
+
+	if scheduler_state() != "running":
+		return False
+	threshold = add_to_date(None, seconds=-30 * get_scheduler_tick(), as_datetime=True)
+	name = frappe.db.get_value(
+		"Scheduled Job Type", {"method": SWEEP_METHOD, "stopped": 0, "last_execution": ("<", threshold)}, "name"
+	)
+	return bool(name) and frappe.get_doc("Scheduled Job Type", name).is_event_due()
 
 
 def scheduler_state() -> str:

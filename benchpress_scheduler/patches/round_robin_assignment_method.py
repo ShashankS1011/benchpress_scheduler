@@ -13,12 +13,10 @@ METHODS = ("Round Robin", "Load Balancing")
 def execute():
 	if not frappe.db.has_column("Scheduler Event Type", "assignment_method"):
 		return
-	frappe.db.sql(
-		"""
-		update `tabScheduler Event Type`
-		set assignment_method = 'Round Robin'
-		where kind = 'Round robin'
-			and (assignment_method is null or assignment_method not in %(methods)s)
-		""",
-		{"methods": METHODS},
-	)
+	event_type = frappe.qb.DocType("Scheduler Event Type")
+	(
+		frappe.qb.update(event_type)
+		.set(event_type.assignment_method, "Round Robin")
+		.where(event_type.kind == "Round robin")
+		.where(event_type.assignment_method.isnull() | event_type.assignment_method.notin(METHODS))
+	).run()

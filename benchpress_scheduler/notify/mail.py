@@ -196,8 +196,8 @@ def relative_text(start, now, tz_name: str) -> str:
 
 
 def _settings() -> dict:
-	row = frappe.db.get_singles_dict("Scheduler Settings") or {}
-	return {"time_format": row.get("time_format") or "24 h", "show_powered_by": row.get("show_powered_by")}
+	settings = frappe.get_cached_doc("Scheduler Settings")
+	return {"time_format": settings.time_format or "24 h", "show_powered_by": settings.show_powered_by}
 
 
 def _logo_size(path: str):

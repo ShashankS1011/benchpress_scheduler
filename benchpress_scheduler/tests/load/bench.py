@@ -867,7 +867,7 @@ def sec_jobs(fx, repeat=10, **kw) -> dict:
 	# the every-minute sweep (enqueue is off in this process)
 	out["sweep"] = _strip(measure("sweep", jtasks.sweep, repeat=max(3, repeat // 2), explain_top=2))
 	# what the daily purge would remove (the purge itself: purge_run)
-	days = frappe.db.get_single_value("Scheduler Settings", "log_retention_days") or 7
+	days = (frappe.db.get_value("Logs To Clear", {"parent": "Log Settings", "ref_doctype": "Scheduler Job"}, "days") or 7)
 	cutoff = utcnow() - timedelta(days=int(days))
 	out["purge.eligible_rows"] = frappe.db.count(gen.JOB, {"status": ("in", ["Sent", "Skipped", "Dead", "Failed"]), "modified": ("<", cutoff)})
 	q = (
@@ -886,7 +886,7 @@ def purge_run(label: str = "small") -> dict:
 	from benchpress_scheduler.benchpress_scheduler.doctype.scheduler_job import scheduler_job
 
 	before = frappe.db.count(gen.JOB)
-	days = frappe.db.get_single_value("Scheduler Settings", "log_retention_days") or 7
+	days = (frappe.db.get_value("Logs To Clear", {"parent": "Log Settings", "ref_doctype": "Scheduler Job"}, "days") or 7)
 	cutoff = utcnow() - timedelta(days=int(days))
 	eligible = frappe.db.count(gen.JOB, {"status": ("in", ["Sent", "Skipped", "Dead", "Failed"]), "modified": ("<", cutoff)})
 	watch = Watch(ping_every=1)

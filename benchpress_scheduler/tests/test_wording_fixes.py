@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from unittest import mock
 
 import frappe
+import frappe.client
 from frappe.tests import IntegrationTestCase
 
 from benchpress_scheduler.api import host as api
@@ -119,11 +120,14 @@ class TestWithWorld(IntegrationTestCase):
 		frappe.db.commit()  # nosemgrep
 		users = frappe.db.count("Scheduler Event Type", {"schedule": sched.name})
 		try:
-			self.call("host_a", "delete_schedule", name=sched.name)
+			frappe.set_user(self.w.emails["host_a"])
+			frappe.client.delete("Scheduler Schedule", sched.name)  # the controller's on_trash refuses it
 		except Exception as e:  # noqa: BLE001
 			text = str(e) + " " + " ".join(str(m) for m in (frappe.local.message_log or []))
 		else:
-			self.fail("delete_schedule should refuse a schedule in use")
+			self.fail("deleting a schedule in use should be refused")
+		finally:
+			frappe.set_user("Administrator")
 		frappe.db.set_value("Scheduler Event Type", self.w.event_a.name, "schedule", None)
 		frappe.db.commit()  # nosemgrep
 		self.assertNotIn("(s)", text)

@@ -525,7 +525,7 @@ class TestQaDemo(IntegrationTestCase):
 		out = load.reset()
 		self.assertEqual(frappe.session.user, staff, "pressed as a System Manager, that user stays signed in")
 		_as("Administrator")
-		self.assertTrue(out["ok"])
+		self.assertTrue(out["demo_day"])
 		self.assertEqual(frappe.db.count("Sessions", {"user": admin}), before_sessions)
 		self.assertEqual({u: frappe.db.get_value("User", u, "creation") for u in D.USER_EMAILS}, created, "users are upserted, never deleted")
 		self.assertEqual(frappe.get_doc("Scheduler Branding").organisation_name, "Demo Co Consulting", "branding kept")
@@ -570,7 +570,7 @@ class TestQaDemo(IntegrationTestCase):
 		self.assertEqual(_counts()["bookings"], 8 + D.HISTORY_TOTAL)
 		# System Manager passes the role check
 		_as(self._staff())
-		self.assertTrue(load.reset()["ok"])
+		self.assertTrue(load.reset()["demo_day"])
 		_as("Administrator")
 
 	def test_a_failed_load_leaves_mail_settings_and_keys_as_they_were(self):

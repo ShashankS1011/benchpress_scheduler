@@ -10,17 +10,22 @@
 //
 // Saving: the Save button at the end of the form (UiForm submit). The result shows beside it in a role=status line
 // ("Branding saved", then "Unsaved changes" after the next edit); a refusal shows by its field or as "Not saved. {0}"
-// beside Save. No toast (section 10, row 16).
+// beside Save. No toast (section 10, row 16). Saved through frappe.client: the Scheduler Branding controller names
+// every wrong field (sched_error data.fields).
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { createDocumentResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import StateMessage from '@/components/common/StateMessage.vue'
 import BrandForm, { isHex, modeTokens, type BrandData } from '@/components/host/BrandForm.vue'
 import { UiButton, UiCollapsible, UiDataState, UiForm, UiToggleGroup, failureState } from '@/components/ui'
 import { __ } from '@/i18n'
-import { api, ApiError } from '@/api'
+import { ApiError } from '@/api'
 import { brandVars, DEFAULT_BRANDING, initialsOf, logoOf, markOf } from '@/design/brand.js'
 import { errorMessage } from '@/lib/errors'
 import { updateBranding } from '@/stores/branding'
+
+const BRANDING = 'Scheduler Branding'
+const brandingDoc = createDocumentResource<Record<string, any>>({ doctype: BRANDING, name: BRANDING, auto: false })
 
 const DEFAULTS: BrandData = {
   organisation_name: '',
@@ -46,7 +51,7 @@ const status = ref<'idle' | 'saved' | 'error'>('idle')
 const saveError = ref<unknown>(null)
 const mode = ref<'light' | 'dark'>('light')
 
-/** The record as the API sends it (field names of the Scheduler Branding doctype; older sample keys tolerated). */
+/** The Scheduler Branding record (older sample keys tolerated). */
 function normalise(r: Record<string, any> | null | undefined): BrandData {
   const s = (v: unknown) => (typeof v === 'string' ? v : '')
   const x = r || {}
@@ -66,7 +71,8 @@ async function load() {
   loading.value = true
   loadError.value = null
   try {
-    form.value = normalise(await api.get('admin.get_branding'))
+    await brandingDoc.reload()
+    form.value = normalise(brandingDoc.doc)
     loaded.value = { ...form.value }
     status.value = 'idle'
   } catch (e) {
@@ -104,8 +110,8 @@ async function save() {
     const send: Record<string, unknown> = {}
     for (const k of EDITED) send[k] = payload[k]
     for (const k of SLOTS) if (payload[k] === loaded.value[k]) delete send[k]
-    const saved = await api.post('admin.save_branding', { branding: send })
-    const next = normalise({ ...payload, ...(saved && typeof saved === 'object' && saved.organisation_name ? saved : {}) })
+    await brandingDoc.setValue.submit(send)
+    const next = normalise(brandingDoc.doc || payload)
     form.value = next
     loaded.value = { ...next }
     updateBranding(next)

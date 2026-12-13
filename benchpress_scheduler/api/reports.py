@@ -10,14 +10,14 @@ The period is at most two years. A period longer than LONG_DAYS is computed by o
 within LONG_REPORT_SECONDS, and kept LONG_TTL_SECONDS per reach and filters, as Frappe's Prepared Report keeps a
 heavy result (docs/qa/scale-perf-design.md)."""
 
-import csv
-import io
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 import frappe
 from frappe.query_builder import Case, CustomFunction
 from frappe.query_builder.functions import Coalesce, Count, Floor, Sum
+from frappe.utils import create_batch
+from frappe.utils.csvutils import to_csv
 
 from benchpress_scheduler.api import booking_reads as reads
 from benchpress_scheduler.api import report_cache
@@ -400,17 +400,6 @@ CSV_COLUMNS = (
 )
 
 
-def _cell(value) -> str:
-	"""Text for a CSV cell. A value a spreadsheet would read as a formula gets a leading apostrophe."""
-	text = "" if value is None else str(value)
-	return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
-
-
-def _chunks(names: list[str]):
-	for start in range(0, len(names), EXPORT_CHUNK):
-		yield names[start : start + EXPORT_CHUNK]
-
-
 @frappe.whitelist(methods=["GET"])
 def export_csv(period: str = "this_month", date_from: str = "", date_to: str = "", event_type: str = "", team: str = "", host: str = ""):
 	"""The bookings of the period and filters as a CSV download, same permission rules as `get_report`."""
@@ -420,7 +409,7 @@ def export_csv(period: str = "this_month", date_from: str = "", date_to: str = "
 	names = reads.page_names(query.reach, query.host, query.filters(), newest_first=False, offset=0, length=EXPORT_LIMIT)
 	booking = frappe.qb.DocType(BOOKING)
 	found, hosts = {}, {}
-	for chunk in _chunks(names):
+	for chunk in create_batch(names, EXPORT_CHUNK):
 		for row in (
 			frappe.qb.from_(booking)
 			.select(
@@ -444,32 +433,28 @@ def export_csv(period: str = "this_month", date_from: str = "", date_to: str = "
 		)
 	}
 	zone = window["zone"]
-	out = io.StringIO()
-	writer = csv.writer(out, lineterminator="\r\n")
-	writer.writerow(CSV_COLUMNS)
-	for r in rows:
-		local = _tz.utc_to_local(r.start_utc, zone)
-		writer.writerow(
-			[
-				_cell(x)
-				for x in (
-					r.name,
-					titles.get(r.event_type, r.event_type),
-					"; ".join(labels.get(h, h) for h in hosts.get(r.name, [])),
-					r.invitee_name,
-					r.invitee_email,
-					_tz.iso_z(r.start_utc),
-					local.strftime("%Y-%m-%d %H:%M ") + getattr(zone, "key", str(zone)),
-					r.status,
-					"Yes" if r.no_show or r.status == "No-show" else "No",
-					_tz.iso_z(r.created_at_utc) if r.created_at_utc else "",
-					r.cancel_reason or "",
-				)
-			]
+	lines = [CSV_COLUMNS]
+	for row in rows:
+		local = _tz.utc_to_local(row.start_utc, zone)
+		lines.append(
+			(
+				row.name,
+				titles.get(row.event_type, row.event_type),
+				"; ".join(labels.get(host, host) for host in hosts.get(row.name, [])),
+				row.invitee_name,
+				row.invitee_email,
+				_tz.iso_z(row.start_utc),
+				local.strftime("%Y-%m-%d %H:%M ") + getattr(zone, "key", str(zone)),
+				row.status,
+				"Yes" if row.no_show or row.status == "No-show" else "No",
+				_tz.iso_z(row.created_at_utc) if row.created_at_utc else "",
+				row.cancel_reason or "",
+			)
 		)
 	frappe.response["type"] = "download"
 	frappe.response["filename"] = f"bookings-{window['first'].isoformat()}-to-{window['last'].isoformat()}.csv"
-	frappe.response["filecontent"] = ("﻿" + out.getvalue()).encode("utf-8")
+	# Frappe's build_csv_response writes no byte order mark, and without one Excel reads UTF-8 names as mojibake
+	frappe.response["filecontent"] = ("\ufeff" + to_csv(lines)).encode("utf-8")
 	frappe.response["content_type"] = "text/csv; charset=utf-8"
 
 

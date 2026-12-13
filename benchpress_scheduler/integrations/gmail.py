@@ -2,7 +2,7 @@
 
 * The Connected App "Benchpress Scheduler Gmail" is made by ``google.save_client`` (T-21); ``connected_app()``
   creates it from Google Settings when it is missing. Scope is ``google.GMAIL_SCOPE``.
-* ``begin`` returns Frappe's own consent URL; the Token Cache keeps ``success_uri`` /scheduler/integrations?gmail=1.
+* ``begin`` returns Frappe's own consent URL with ``success_uri`` /scheduler/integrations?gmail=1.
 * ``finish`` reads the address from Gmail ``users/me/profile`` with the new access token. The caller never sends
   an address. It creates (or replaces) the host's Email Account for that address: OAuth, smtp.gmail.com:587.
   A mail sent for a host picks that account through ``Email Account.email_id == host user email`` (notify.mail).
@@ -15,11 +15,10 @@ Variables holding a secret or token carry ``token`` in the name (rule 8.1-13).
 from __future__ import annotations
 
 import frappe
-import requests
 from frappe.utils import validate_email_address
 
 from benchpress_scheduler.integrations import google, state
-from benchpress_scheduler.integrations.base import log_error_redacted
+from benchpress_scheduler.integrations.base import ProviderError, http_request, log_error_redacted
 
 CONNECTED_APP = google.CONNECTED_APP
 SUCCESS_URI = "/scheduler/integrations?gmail=1"
@@ -43,9 +42,8 @@ def connected_app():
 		raise GmailError("NOT_CONFIGURED", "Google is not configured yet.")
 	name = frappe.db.get_value(CONNECTED_APP, {"provider_name": google.CONNECTED_APP_PROVIDER_NAME}, "name")
 	if not name:
-		client = google.get_client()
-		google._upsert_connected_app(client["client_id"], client["client_secret"])
-		name = frappe.db.get_value(CONNECTED_APP, {"provider_name": google.CONNECTED_APP_PROVIDER_NAME}, "name")
+		google.save_connected_app(google.CONNECTED_APP_NAME, google.get_client())
+		name = google.CONNECTED_APP_NAME
 	return frappe.get_doc(CONNECTED_APP, name)
 
 
@@ -83,25 +81,21 @@ def mail_state(user: str) -> dict:
 
 def begin(user: str) -> str:
 	"""The consent URL. Frappe's Connected App flow stores the state in the Token Cache."""
-	app = connected_app()
-	url = app.initiate_web_application_flow(user)
-	cache = app.get_token_cache(user)  # initiate ignores success_uri outside a web request, so set it ourselves
-	if cache:
-		cache.success_uri = SUCCESS_URI
-		cache.save(ignore_permissions=True)  # plan 8.2: the caller's own Token Cache row (user is the session user)
-	return url
+	return connected_app().initiate_web_application_flow(user, success_uri=SUCCESS_URI)
 
 
-def _profile_address(access_token: str) -> str:
+def get_profile_address(token_cache) -> str:
+	"""The address Gmail reports for the token. Our HTTP client: Frappe's ``make_get_request`` logs every failed answer
+	with ``frappe.log_error()``, which in developer mode writes every frame's locals."""
 	try:
-		response = requests.get(PROFILE_URL, headers={"Authorization": f"Bearer {access_token}"}, timeout=(3, 10))
-	except requests.RequestException:
+		response = http_request("GET", PROFILE_URL, headers=token_cache.get_auth_header(), timeout=(3, 10), max_retries=0, raise_for_status=False)
+	except ProviderError:
 		raise GmailError("INVALID", "Could not reach Gmail. Try again.") from None
 	if response.status_code != 200:
 		raise GmailError("INVALID", "Gmail did not accept the connection. Connect again.")
 	try:
 		address = str(response.json().get("emailAddress") or "").strip().lower()
-	except ValueError:
+	except (ValueError, AttributeError):
 		address = ""
 	if not address or len(address) > 140 or not validate_email_address(address):
 		raise GmailError("INVALID", "Gmail did not return a valid address.")
@@ -111,11 +105,10 @@ def _profile_address(access_token: str) -> str:
 def finish(user: str) -> dict:
 	"""Create the Email Account for the address Gmail reports. Nothing the caller sent is used."""
 	app = connected_app()
-	cache = app.get_active_token(user)
-	access_token = cache.get_password("access_token", raise_exception=False) if cache else None
-	if not access_token:
+	token_cache = app.get_active_token(user)
+	if not token_cache or not token_cache.get_password("access_token", raise_exception=False):
 		raise GmailError("INVALID", "Google has not finished connecting yet.")
-	address = _profile_address(access_token)
+	address = get_profile_address(token_cache)
 
 	existing = _own_account(user)
 	if existing and existing.email_id != address:
@@ -154,7 +147,8 @@ def disconnect(user: str) -> dict:
 	if own:
 		frappe.delete_doc("Email Account", own.name, force=True, ignore_permissions=True)  # plan 8.2: own mailbox, matched above
 	name = frappe.db.get_value(CONNECTED_APP, {"provider_name": google.CONNECTED_APP_PROVIDER_NAME}, "name")
-	if name and frappe.db.exists("Token Cache", f"{name}-{user}"):
-		frappe.delete_doc("Token Cache", f"{name}-{user}", force=True, ignore_permissions=True)
+	token_cache = frappe.get_doc(CONNECTED_APP, name).get_token_cache(user) if name else None
+	if token_cache:
+		frappe.delete_doc("Token Cache", token_cache.name, force=True, ignore_permissions=True)  # plan 8.2: own token
 	frappe.local.outgoing_email_account = {}
 	return mail_state(user)

@@ -27,13 +27,15 @@ import frappe
 from frappe.rate_limiter import rate_limit
 from frappe.utils import validate_email_address
 
-from benchpress_scheduler.api._common import SlotTakenError, invalid, public_ics, sched_error
+from benchpress_scheduler.api._common import SlotTakenError, invalid, sched_error
 from benchpress_scheduler.engine import antispam
 from benchpress_scheduler.engine import booking as engine
 from benchpress_scheduler.engine import ratelimit
 from benchpress_scheduler.engine import slots as _slots
 from benchpress_scheduler.engine import tz as _tz
-from benchpress_scheduler.engine.validation import known_zone, utcnow
+from benchpress_scheduler.engine.validation import get_json_field, known_zone, utcnow
+from benchpress_scheduler.notify import ics
+from benchpress_scheduler.permissions import _my_host, _my_teams
 
 _MOD = "benchpress_scheduler.api.public"
 _EVENT_REF = re.compile(r"^(?:h/[a-z0-9-]{1,80}(?:/[a-z0-9-]{1,80})?|t/[a-z0-9-]{1,80}/[a-z0-9-]{1,80})$")
@@ -192,13 +194,7 @@ def _can_preview(ev, owner) -> bool:
 		return frappe.db.get_value(HOST, ev.host, "user") == user
 	if ev.owner_kind == "Team" and ev.team:
 		# the owner of a team type is its manager (plan §2.4)
-		return bool(
-			frappe.db.sql(
-				"select 1 from `tabScheduler Team Member` m join `tabScheduler Host` h on h.name = m.host "
-				"where m.parent = %s and m.parenttype = 'Scheduler Team' and m.is_manager = 1 and h.user = %s limit 1",
-				(ev.team, user),
-			)
-		)
+		return ev.team in _my_teams(_my_host(user), managers_only=True)
 	return False
 
 
@@ -229,7 +225,7 @@ def _window(ev, now: datetime | None = None) -> tuple[str, str]:
 	now = now or utcnow()
 	days = int(ev.window_days or 0)
 	if days <= 0:
-		days = int(frappe.db.get_single_value("Scheduler Settings", "default_window_days") or 30)
+		days = int(frappe.get_cached_doc("Scheduler Settings").default_window_days or 30)
 	return now.strftime("%Y-%m"), (now + timedelta(days=days)).strftime("%Y-%m")
 
 
@@ -377,7 +373,7 @@ def _booking_answer(result, doc=None) -> dict:
 	return {
 		"booking": view,
 		"manage_token": result.manage_token or "",
-		"ics": public_ics(booking, view),
+		"ics": ics.for_browser(booking, view),
 		"replayed": bool(result.replayed),
 	}
 
@@ -393,7 +389,7 @@ def _fake_success(ev, owner, start: str, tz: str, name: str) -> dict:
 	kind, row = owner
 	return {
 		"booking": {
-			"uid": "bk_" + secrets.token_hex(12),
+			"uid": "bk_" + frappe.generate_hash(length=24),
 			"status": status,
 			"event_title": ev.title,
 			"kind": ev.kind,
@@ -442,12 +438,12 @@ def _seat_answer(seat: str, tz: str) -> dict:
 	(the session's own public details, a fresh uid and token, an .ics) so the caller cannot tell whether that email is
 	registered. Nothing is stored and no mail is sent; the seat holder keeps their own link."""
 	doc = frappe.get_doc("Scheduler Booking", seat)
-	uid = "bk_" + secrets.token_hex(12)
+	uid = "bk_" + frappe.generate_hash(length=24)
 	view = {**engine.public_view(doc), "uid": uid, "invitee_tz": tz if known_zone(tz) else "UTC"}
 	stand_in = frappe._dict(
 		status=doc.status, start_utc=doc.start_utc, end_utc=doc.end_utc, ics_uid=uid, booking_uid=uid, created_at_utc=utcnow(), sequence=0
 	)
-	return {"booking": view, "manage_token": secrets.token_urlsafe(32), "ics": public_ics(stand_in, view), "replayed": False}
+	return {"booking": view, "manage_token": secrets.token_urlsafe(32), "ics": ics.for_browser(stand_in, view), "replayed": False}
 
 
 def _validate_create(start, name, email, tz, answers, consent, idempotency_key, ev) -> None:
@@ -560,16 +556,12 @@ def get_booking(token: str):
 	if not doc:
 		_unknown_token("public.get_booking", token, 60)
 	view = engine.public_view(doc)
-	try:
-		answers = json.loads(doc.answers) if isinstance(doc.answers, str) and doc.answers else (doc.answers or {})
-	except ValueError:
-		answers = {}
 	return {
 		"booking": {**view, "invitee_name": doc.invitee_name or ""},
 		"invitee_email": doc.invitee_email or "",
-		"answers": answers if isinstance(answers, dict) else {},
+		"answers": get_json_field(doc.answers),
 		"event_ref": frappe.db.get_value(EVENT, doc.event_type, "route_key") or "",
-		"ics": public_ics(doc, view),
+		"ics": ics.for_browser(doc, view),
 	}
 
 

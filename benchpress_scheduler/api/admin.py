@@ -1,143 +1,15 @@
 """Admin API (plan §3.4). Every method needs Scheduler Admin (System Manager and Administrator pass).
 
-Settings and Branding are saved through the doctype controllers (which sanitise again, so /api/resource has
-the same rules); the API checks the values first so an error names the field, and sends back only the
-public fields of the record: no secret lives in either doctype."""
-
-import re
+Only reads that join several doctypes in one round trip, and "make me a host", live here. Settings, Branding,
+a host's switch and the assignment rules are read and saved through Frappe's REST (`frappe.client`): the
+controllers check every field and name each wrong one. Hosts are invited with Frappe's User Invitation
+(invites.py)."""
 
 import frappe
-from frappe.utils import validate_email_address
 
 from benchpress_scheduler.api import booking_reads as reads
-from benchpress_scheduler.api._common import ADMIN_ROLE, HOST_ROLE, email_ready, invalid, require_role, sched_error
-from benchpress_scheduler.engine import validation as v
+from benchpress_scheduler.api._common import ADMIN_ROLE, HOST_ROLE, email_ready, invalid, require_role
 from benchpress_scheduler.engine.slots import signed_in_users
-from benchpress_scheduler.integrations.base import log_error_redacted
-
-SETTINGS = "Scheduler Settings"
-BRANDING = "Scheduler Branding"
-SETTINGS_FIELDS = (
-	"default_timezone",
-	"week_start",
-	"time_format",
-	"default_min_notice_minutes",
-	"default_window_days",
-	# pending_expiry_hours and jitsi_base_url are System Manager only (Settings > System, permission level 1)
-	# show_powered_by: the "Powered by Benchpress Scheduler" credit is fixed on the pages (owner, 12 Dec 2026)
-	"privacy_policy_url",
-	"consent_text",
-	"embed_allowed_origins",
-	"log_retention_days",
-)
-BRANDING_FIELDS = (
-	"organisation_name",
-	"short_name",
-	"logo",
-	"logo_dark",
-	"favicon",
-	"primary_color",
-	"accent_color",
-	"email_footer_text",
-)
-_IMAGE = re.compile(r"\.(png|jpe?g|gif|webp|svg|ico)$", re.I)
-
-
-# -- helpers --------------------------------------------------------------------------------------------
-
-
-def _dict_arg(value, label: str) -> dict:
-	if isinstance(value, str):
-		try:
-			value = frappe.parse_json(value)
-		except Exception:
-			value = None
-	if not isinstance(value, dict):
-		invalid(frappe._("{0} is not valid.").format(frappe._(label)))
-	return value
-
-
-def _public_settings() -> dict:
-	row = frappe.get_doc(SETTINGS)
-	out = {f: row.get(f) for f in SETTINGS_FIELDS}
-	return out
-
-
-def _public_branding() -> dict:
-	from benchpress_scheduler.branding import get_branding
-
-	branding = get_branding()
-	return {f: branding.get(f, "") for f in BRANDING_FIELDS}
-
-
-def _logo_url(value, label: str) -> str:
-	"""Only a file the standard uploader stored (/files/...) and an image."""
-	text = str(value or "").strip()
-	if not text:
-		return ""
-	if not text.startswith("/files/") or ".." in text or not _IMAGE.search(text.split("?")[0]):
-		v.bad(frappe._("{0} must be an image you uploaded.").format(frappe._(label)))
-	return v.safe_file_url(text, label)
-
-
-# -- settings -------------------------------------------------------------------------------------------
-
-
-@frappe.whitelist(methods=["GET"])
-def get_settings():
-	require_role(ADMIN_ROLE)
-	return _public_settings()
-
-
-@frappe.whitelist(methods=["POST"])
-def save_settings(settings: dict):
-	"""The controller checks the values and names every wrong field."""
-	require_role(ADMIN_ROLE)
-	data = _dict_arg(settings, "Settings")
-	doc = frappe.get_doc(SETTINGS)
-	doc.update({key: data[key] for key in SETTINGS_FIELDS if key in data})
-	doc.save()
-	return _public_settings()
-
-
-# -- branding -------------------------------------------------------------------------------------------
-
-
-@frappe.whitelist(methods=["GET"])
-def get_branding():
-	require_role(ADMIN_ROLE)
-	return _public_branding()
-
-
-@frappe.whitelist(methods=["POST"])
-def save_branding(branding: dict):
-	require_role(ADMIN_ROLE)
-	data = _dict_arg(branding, "Branding")
-	doc = frappe.get_doc(BRANDING)
-	err = v.FieldErrors()
-	clean: dict = {}
-	for key in BRANDING_FIELDS:
-		if key not in data:
-			continue
-		raw = data[key]
-		if key == "organisation_name":
-			clean[key] = err.run(key, v.plain, raw, 80, "Organisation name", required=True)
-		elif key == "short_name":
-			clean[key] = err.run(key, v.plain, raw, 24, "Short name")
-		elif key == "email_footer_text":
-			clean[key] = err.run(key, v.plain, raw, 500, "Email footer text", multiline=True)
-		elif key in ("primary_color", "accent_color"):
-			clean[key] = err.run(key, v.check_color, raw, "Primary colour" if key == "primary_color" else "Accent colour")
-		else:
-			clean[key] = err.run(key, _logo_url, raw, {"logo": "Logo", "logo_dark": "Logo for dark mode", "favicon": "Favicon"}[key])
-	err.raise_if_any()
-	for key in ("organisation_name", "short_name"):
-		if clean.get(key):
-			clean[key] = " ".join(clean[key].replace("<", "").replace(">", "").split())
-	doc.update({k: val for k, val in clean.items() if val is not None})
-	doc.save()
-	return _public_branding()
-
 
 # -- hosts ----------------------------------------------------------------------------------------------
 
@@ -214,69 +86,6 @@ def list_hosts():
 	return [_host_dict(r, teams.get(r.name), upcoming, enabled) for r in rows]
 
 
-def _slug_for(full_name: str) -> str:
-	base = re.sub(r"[^a-z0-9]+", "-", full_name.lower()).strip("-")[:40].strip("-")
-	if len(base) < 3 or base in v.RESERVED_SLUGS:
-		base = "host"
-	slug, n = base, 1
-	while frappe.db.exists("Scheduler Host", {"slug": slug}) or slug in v.RESERVED_SLUGS:
-		n += 1
-		slug = f"{base}-{n}"
-	return slug
-
-
-@frappe.whitelist(methods=["POST"])
-def invite_host(email: str, full_name: str, timezone: str):
-	"""Create a User that holds only Scheduler Host, plus the Host profile; queue the welcome mail.
-
-	`ignore_permissions` on the User insert: an admin is not a System Manager (plan §8.2). The role list is
-	fixed here, no argument can add another role."""
-	require_role(ADMIN_ROLE)
-	err = v.FieldErrors()
-	address = str(email or "").strip().lower()
-	if not address or len(address) > 140 or not validate_email_address(address, throw=False):
-		err.fields["email"] = frappe._("Enter a valid email address.")
-	name = err.run("full_name", v.plain, full_name, 140, "Full name", required=True)
-	zone = err.run("timezone", v.check_timezone, timezone, "Time zone")
-	err.raise_if_any()
-	if frappe.db.exists("User", address):
-		invalid(frappe._("A user with this email already exists."), ["email"])
-	user = frappe.get_doc(
-		{
-			"doctype": "User",
-			"email": address,
-			"first_name": name,
-			"enabled": 1,
-			"send_welcome_email": 0,
-			"user_type": "Website User",  # SEC-09: a host never uses Desk
-			"roles": [{"role": HOST_ROLE}],
-		}
-	)
-	user.flags.ignore_permissions = True
-	user.insert()
-	host = frappe.get_doc(
-		{
-			"doctype": "Scheduler Host",
-			"user": address,
-			"slug": _slug_for(name),
-			"display_name": name,
-			"timezone": zone,
-			"is_active": 1,
-		}
-	).insert()
-	queued = True
-	if email_ready():
-		try:
-			user.send_welcome_mail_to_user()
-		except Exception as exc:
-			frappe.clear_last_message()
-			log_error_redacted("Scheduler: welcome mail failed", exc)
-			queued = False
-	else:
-		queued = False
-	return {**_host_dict(host), "welcome_mail_queued": queued}
-
-
 @frappe.whitelist(methods=["POST"])
 def make_me_host():
 	"""Give the signed-in admin a host profile of their own, so they can take bookings too (Settings, "Make me a
@@ -288,36 +97,14 @@ def make_me_host():
 		invalid(frappe._("The Administrator account cannot take bookings. Invite yourself from People with your own email address."))
 	if frappe.db.exists("Scheduler Host", {"user": user}):
 		invalid(frappe._("You already have a host profile."))
-	name = frappe.utils.get_fullname(user) or user.split("@")[0]
-	zone = frappe.db.get_single_value("Scheduler Settings", "default_timezone") or "UTC"
-	host = frappe.get_doc(
-		{
-			"doctype": "Scheduler Host",
-			"user": user,
-			"slug": _slug_for(name),
-			"display_name": v.plain(name, 140, "Full name", required=True),
-			"timezone": zone,
-			"is_active": 1,
-		}
-	).insert()
+	from benchpress_scheduler.invites import add_host
+
+	account = frappe.get_doc("User", user)
+	host = add_host(account)
 	if HOST_ROLE not in frappe.get_roles(user):
-		doc = frappe.get_doc("User", user)
-		doc.flags.ignore_permissions = True  # a Scheduler Admin is not a System Manager (plan 8.2); only this role
-		doc.add_roles(HOST_ROLE)
+		account.flags.ignore_permissions = True  # a Scheduler Admin is not a System Manager (plan 8.2); only this role
+		account.add_roles(HOST_ROLE)
 	return _host_dict(host)
-
-
-@frappe.whitelist(methods=["POST"])
-def set_host_active(name: str, active: bool):
-	"""Switch a host on or off. Off stops new bookings and their pages; the answer's `upcoming` is the number of
-	bookings still to come, which stay valid: invitees can still reschedule or cancel them (R-08)."""
-	require_role(ADMIN_ROLE)
-	if not frappe.db.exists("Scheduler Host", str(name or "")):
-		sched_error("NOT_FOUND", frappe._("Not found."))
-	doc = frappe.get_doc("Scheduler Host", name)
-	doc.is_active = 1 if active in (True, 1, "1", "true", "True") else 0
-	doc.save()
-	return _host_dict(doc, _teams_of([doc.name]).get(doc.name))
 
 
 # -- health ---------------------------------------------------------------------------------------------
@@ -335,6 +122,7 @@ def get_health():
 		"email_ready": email_ready(),
 		"scheduler_enabled": health.scheduler_enabled(),
 		"scheduler_paused": health.scheduler_paused(),
+		"jobs_stalled": health.jobs_stalled(),
 		"mail_failed_7d": health.failed_mail(),
 		"mail_waiting": health.waiting_mail(),
 		"calendars_to_reconnect": health.calendars_to_reconnect(),
@@ -347,33 +135,24 @@ def get_health():
 	}
 
 
-# -- invite states and Resend (plan §3.2, §3.3; T-06 contract, T-19 computes them) -----------------------
+# -- invite states (plan §3.2; T-06 contract, T-19 computes them) ------------------------------------------
 
 
 @frappe.whitelist(methods=["GET"])
 def list_invite_states():
-	"""One row per Scheduler Host, keyed by the `name` of `list_hosts`: signed in yet, when invited, can resend."""
+	"""One row per Scheduler Host, keyed by the `name` of `list_hosts`: signed in yet, when invited, can resend, and
+	the pending User Invitation to resend (invites.py)."""
 	require_role(ADMIN_ROLE)
 	from benchpress_scheduler.api import _setup
 
 	return _setup.invite_states()
 
 
-@frappe.whitelist(methods=["POST"])
-def resend_invite(name: str):
-	"""Send the welcome mail again to a host who has not signed in. Answers the `invite_host` shape."""
-	require_role(ADMIN_ROLE)
-	from benchpress_scheduler.api import _setup
-
-	return _setup.resend_invite(name)
-
-
 # -- assignment rules (docs/assignment-rules/40-plan.md §5, 44-ux.md §1, §2, §4, §10; ticket A-03) -----------
 #
-# The rule doctype (Scheduler Assignment Rule) checks every field and words its errors (44-ux §2.2); these
-# methods turn its `field_errors()` into the INVALID body `data.fields = {key: message}` that the other admin
-# saves send (`hosts.<i>` names one host row, from 0). The engine (engine/assign.py) is the only reader at
-# booking time; nothing here moves a Round Robin pointer.
+# The rule doctype (Scheduler Assignment Rule) checks every field and words its errors (44-ux §2.2), so a save,
+# a switch and a delete go through Frappe's REST and the refusal carries `data.fields = {key: message}`
+# (`hosts.<i>` names one host row, from 0). The engine (engine/assign.py) is the only reader at booking time.
 
 RULE = "Scheduler Assignment Rule"
 RULE_CHILDREN = (
@@ -383,26 +162,12 @@ RULE_CHILDREN = (
 	("Scheduler Assignment Rule Host", "hosts", "host"),
 )
 RULE_QUESTION_TYPES = ("dropdown", "radio", "checkboxes", "short text", "long text")  # 44-ux §2.2 row 3
-MAX_RULE_ROWS = 100  # a payload list longer than this is refused before the doctype sees it
 
 
 def _rule_module():
 	from benchpress_scheduler.benchpress_scheduler.doctype.scheduler_assignment_rule import scheduler_assignment_rule
 
 	return scheduler_assignment_rule
-
-
-def _rule_or_404(name) -> str:
-	name = str(name or "").strip()
-	if not name or len(name) > 140 or not frappe.db.exists(RULE, name):
-		sched_error("NOT_FOUND", frappe._("Not found."))
-	return name
-
-
-def _raise_fields(fields: dict):
-	"""INVALID (417) with `data.fields = {key: message}`; the first message is the error's text."""
-	frappe.local.response["sched_error"] = {"code": "INVALID", "data": {"fields": dict(fields)}}
-	frappe.throw(next(iter(fields.values())), frappe.ValidationError)
 
 
 def _options(text) -> list[str]:
@@ -600,120 +365,3 @@ def get_assignment_rule_options():
 			for e in events
 		],
 	}
-
-
-def _names_arg(value, key: str, item_key: str, errors: dict) -> list[str] | None:
-	"""A list of names, or of dicts carrying `item_key` (or `name`); a wrong shape is a field error."""
-	if isinstance(value, str):
-		try:
-			value = frappe.parse_json(value) if value.strip().startswith("[") else [value] if value.strip() else []
-		except Exception:
-			value = None
-	if value is None:
-		value = []
-	if not isinstance(value, list) or len(value) > MAX_RULE_ROWS:
-		errors[key] = frappe._("This list is not valid.") if not isinstance(value, list) else frappe._(
-			"This list is too long."
-		)
-		return None
-	out = []
-	for item in value:
-		if isinstance(item, dict):
-			item = item.get(item_key) or item.get("name")
-		if not isinstance(item, (str, int)) or isinstance(item, bool):
-			errors[key] = frappe._("This list is not valid.")
-			return None
-		out.append(str(item).strip()[:140])
-	return out
-
-
-def _answers_arg(value, errors: dict) -> str | None:
-	if value is None:
-		return ""
-	if isinstance(value, list):
-		if len(value) > MAX_RULE_ROWS or not all(isinstance(v, (str, int)) and not isinstance(v, bool) for v in value):
-			errors["answer_values"] = frappe._("This list is not valid.")
-			return None
-		return "\n".join(str(v) for v in value)
-	if isinstance(value, (str, int)) and not isinstance(value, bool):
-		return str(value)
-	errors["answer_values"] = frappe._("This list is not valid.")
-	return None
-
-
-@frappe.whitelist(methods=["POST"])
-def save_assignment_rule(rule: dict):
-	"""Create a rule (no `name`) or change one (`name`). Only the keys sent change; a list sent replaces the
-	list. Keys: title, enabled, priority, rule ("Round Robin" / "Load Balancing"), event_types (names), question_key,
-	answer_values (list, or one per line), days (weekday names), hosts (names, in turn order). The pointer
-	`last_host` is never taken from the client. Answers the list row of the saved rule."""
-	require_role(ADMIN_ROLE)
-	data = _dict_arg(rule, "Rule")
-	if data.get("name"):
-		doc = frappe.get_doc(RULE, _rule_or_404(data["name"]))
-	else:
-		doc = frappe.new_doc(RULE)
-		doc.rule = doc.rule or "Round Robin"
-	shape: dict[str, str] = {}
-	for key in ("title", "question_key"):
-		if key in data:
-			raw = data[key]
-			if raw is not None and not isinstance(raw, (str, int)):
-				shape[key] = frappe._("This value is not valid.")
-			else:
-				doc.set(key, "" if raw is None else str(raw))
-	if "rule" in data:
-		doc.rule = str(data["rule"] or "")
-	if "priority" in data:
-		doc.priority = data["priority"]  # the doctype refuses anything but a whole number from 0 to 999
-	if "enabled" in data:
-		doc.disabled = 0 if data["enabled"] in (True, 1, "1", "true", "True") else 1
-	if "answer_values" in data:
-		answers = _answers_arg(data["answer_values"], shape)
-		if answers is not None:
-			doc.answer_values = answers
-	for _doctype, field, value in RULE_CHILDREN:
-		if field not in data:
-			continue
-		names = _names_arg(data[field], field, value, shape)
-		if names is not None:
-			doc.set(field, [{value: n} for n in names])
-	errors = {**shape, **{k: m for k, m in doc.field_errors().items() if k not in shape}}
-	if errors:
-		_raise_fields(errors)
-	try:
-		doc.save() if not doc.is_new() else doc.insert()
-	except frappe.DuplicateEntryError:
-		frappe.clear_last_message()
-		_raise_fields({"title": frappe._("Another rule has this name. Choose another.")})
-	except _rule_module().RuleError as exc:  # a change between the check and the save (another admin)
-		frappe.clear_last_message()
-		_raise_fields(exc.fields or {exc.field or "title": str(exc)})
-	return _rule_rows([doc.name])[0]
-
-
-@frappe.whitelist(methods=["POST"])
-def delete_assignment_rule(name: str):
-	"""Delete a rule. Bookings it assigned keep their host and remember its title (the doctype's on_trash)."""
-	require_role(ADMIN_ROLE)
-	frappe.delete_doc(RULE, _rule_or_404(name))
-	return {"ok": True}
-
-
-@frappe.whitelist(methods=["POST"])
-def set_assignment_rule_enabled(name: str, enabled: bool):
-	"""Switch a rule on or off (44-ux §1.2, no confirmation). Off always works, even for a rule that no longer
-	passes its checks (for example its event type is no longer round robin); on needs a rule that passes them,
-	else INVALID with the fields. Answers the list row."""
-	require_role(ADMIN_ROLE)
-	doc = frappe.get_doc(RULE, _rule_or_404(name))
-	on = enabled in (True, 1, "1", "true", "True")
-	doc.disabled = 0 if on else 1
-	errors = doc.field_errors()
-	if errors and on:
-		_raise_fields(errors)
-	if errors:
-		frappe.db.set_value(RULE, doc.name, "disabled", 1)  # a broken rule can still be switched off
-	else:
-		doc.save()
-	return _rule_rows([doc.name])[0]

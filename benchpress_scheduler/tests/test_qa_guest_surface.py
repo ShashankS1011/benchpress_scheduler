@@ -421,7 +421,7 @@ class TestSurface(GuestSurfaceCase):
 			return h
 
 		api = "/api/method/benchpress_scheduler.api."
-		for path in ("/scheduler", "/scheduler/bookings", "/login", "/desk", "/app", api + "host.get_dashboard", api + "admin.get_settings", api + "integrations.list_webhooks"):
+		for path in ("/scheduler", "/scheduler/bookings", "/login", "/desk", "/app", api + "host.get_dashboard", api + "admin.get_health", api + "integrations.list_webhooks"):
 			deny("row 1 guest", path)
 		h = deny("row 1 signed in", "/scheduler", cookie)
 		self.assertRegex(h.get("content-security-policy", ""), r"^script-src 'self' 'nonce-[A-Za-z0-9_-]{24}'; object-src 'none'; base-uri 'self'; ", "SEC-07 script policy")
@@ -480,15 +480,28 @@ class TestSurface(GuestSurfaceCase):
 				self.assertTrue(loc.startswith("/login?redirect-to="), (path, loc))
 				self.assertTrue(target == "/scheduler" or target.startswith("/scheduler/"), (path, target))
 				self.assertFalse(target.startswith("//"))
-		# the OAuth return path: a guest never gets a redirect at all; a signed-in host always lands on the fixed settings page
-		for cb in ("zoho_callback", "google_callback"):
-			status, h, text = raw_request("GET", f"/api/method/benchpress_scheduler.api.oauth.{cb}?code=x&state=y")
-			self.assertEqual(status, 403, cb)
-			self.assertNotIn("location", h)
+		# the OAuth return paths. Zoho: a guest gets a 403 and no redirect. Google returns to Frappe's Connected App
+		# callback (wrapped by api.oauth.connected_app_callback): a guest is sent to /login and back to the same callback.
+		# Signed in, a host always lands on the fixed integrations page, whatever extra parameter is added.
+		callbacks = {
+			"zoho": "/api/method/benchpress_scheduler.api.oauth.zoho_callback",
+			"google": "/api/method/frappe.integrations.doctype.connected_app.connected_app.callback/benchpress-scheduler-calendar",
+		}
+		for cb, path in callbacks.items():
+			status, h, text = raw_request("GET", f"{path}?code=x&state=y")
+			if cb == "zoho":
+				self.assertEqual(status, 403, cb)
+				self.assertNotIn("location", h)
+			else:
+				loc = h.get("location", "")
+				self.assertTrue(loc.startswith("/login?") and self.is_same_site(loc), (cb, status, loc))
+				target = parse_qs(urlparse(loc).query).get("redirect-to", [""])[0]
+				self.assertEqual(urlparse(target).path, path, (cb, target))
+				self.assertTrue(self.is_same_site(target), (cb, target))
 			for extra in ("&redirect_uri=https://evil.example.com", "&next=//evil.example.com", "&redirect-to=//evil.example.com",
 					"&location=https://evil.example.com", "&return=//evil.example.com"):
 				n += 1
-				status, h, text = raw_request("GET", f"/api/method/benchpress_scheduler.api.oauth.{cb}?code=x&state=" + secrets.token_urlsafe(16) + extra, {"Cookie": cookie})
+				status, h, text = raw_request("GET", f"{path}?code=x&state=" + secrets.token_urlsafe(16) + extra, {"Cookie": cookie})
 				self.assertIn(h.get("location"), ("/scheduler/integrations?oauth=failed", "/scheduler/integrations?oauth=ok"), (cb, extra, status, h.get("location")))
 		NOTE.append(f"open-redirect probes: {n} requests (redirect-to, signed-out shell path, both OAuth callbacks as guest and host): every Location is same-site and under /scheduler")
 

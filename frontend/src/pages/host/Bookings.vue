@@ -12,6 +12,7 @@
 // bottom sheet (UiDrawer) behind a "Filters" button that counts the active ones, so the first booking is in view.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
+import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BookingTable, { type BookingRow } from '@/components/host/BookingTable.vue'
 import DateFilter from '@/components/host/DateFilter.vue'
@@ -40,6 +41,7 @@ import { connection } from '@/stores/ui'
 
 const PAGE = 20
 const TABS = ['upcoming', 'pending', 'past', 'cancelled']
+const hostList = createResource<{ name: string; display_name: string }[]>({ url: 'frappe.client.get_list', method: 'GET' })
 const route = useRoute()
 const tab = ref(TABS.includes(String(route.query.tab)) ? String(route.query.tab) : 'upcoming')
 const eventType = ref('')
@@ -195,7 +197,7 @@ onMounted(async () => {
     const teams = isAdmin() ? [] : await api.get<any[]>('host.list_teams')
     if (isAdmin() || (teams || []).some((t) => t.can_manage)) {
       canFilterHost.value = true
-      const h = await api.get<any[]>('host.list_hosts_for_picker')
+      const h = await hostList.fetch({ doctype: 'Scheduler Host', fields: ['name', 'display_name'], filters: { is_active: 1 }, order_by: 'display_name asc', limit_page_length: 500 })
       hosts.value = (h || []).map((x) => ({ label: x.display_name, value: x.name }))
     }
   } catch {

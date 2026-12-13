@@ -1,0 +1,12 @@
+{#- Replaces Frappe's user invitation email (invites.py). Frappe gives title, invite_link, invited_by and expiry_days;
+    the inviter is never named (an admin's name is never shown to a host), and the address shown is the app's own
+    /invite/<key> (hooks.py website_redirects). -#}
+{%- import "benchpress_scheduler/templates/emails/bp_scheduler/account_part.html" as a -%}
+{%- set org = bp_account_mail().brand.name -%}
+{%- set link = invite_link.replace("/api/method/frappe.core.api.user_invitation.accept_invitation?key=", "/invite/") -%}
+{{ a.part(
+  "You are invited to " ~ org,
+  ["You are invited to " ~ org ~ "'s booking workspace. Accept the invitation to set a password and sign in.",
+   "The invitation works for " ~ expiry_days ~ (" day." if expiry_days == 1 else " days.")],
+  link, "Accept the invitation",
+  "If you did not expect this email, you can ignore it.") }}

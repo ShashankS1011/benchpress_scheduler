@@ -14,12 +14,11 @@ bookings. It never talks to a provider inside a lock (callers do this before ste
 
 from __future__ import annotations
 
-import hashlib
-import importlib
 import time
 from datetime import datetime
 
 import frappe
+from frappe.utils import sha256_hash
 
 from benchpress_scheduler.integrations import state
 from benchpress_scheduler.integrations.base import ProviderError, log_error_redacted
@@ -30,10 +29,10 @@ FAILURE_CACHE_SECONDS = 60
 STALE_SECONDS = 3600  # the last good answer, used when the provider is slow or down
 CACHE_PREFIX = "benchpress_scheduler:busy:"
 
-# provider -> "module:Class" of its CalendarAdapter (Google arrives with T-21, Zoho Calendar with T-20)
+# provider -> dotted path of its CalendarAdapter class, for frappe.get_attr
 ADAPTERS = {
-	"Google": "benchpress_scheduler.integrations.google:GoogleCalendar",
-	"Zoho": "benchpress_scheduler.integrations.zoho_calendar:ZohoCalendar",
+	"Google": "benchpress_scheduler.integrations.google.GoogleCalendar",
+	"Zoho": "benchpress_scheduler.integrations.zoho_calendar.ZohoCalendar",
 }
 
 
@@ -47,16 +46,15 @@ def _adapter(provider: str):
 	target = ADAPTERS.get(provider)
 	if not target:
 		return None
-	module_name, _, cls_name = target.partition(":")
 	try:
-		return getattr(importlib.import_module(module_name), cls_name)()
+		return frappe.get_attr(target)()
 	except (ImportError, AttributeError):
 		return None
 
 
 def _key(host: str, provider: str, start: datetime, end: datetime) -> str:
 	raw = f"{host}|{provider}|{start:%Y-%m-%d %H:%M:%S}|{end:%Y-%m-%d %H:%M:%S}"
-	return CACHE_PREFIX + hashlib.sha256(raw.encode()).hexdigest()[:32]
+	return CACHE_PREFIX + sha256_hash(raw)[:32]
 
 
 def _from_cache(key: str):

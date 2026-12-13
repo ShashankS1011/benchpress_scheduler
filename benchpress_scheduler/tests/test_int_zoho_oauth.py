@@ -18,7 +18,7 @@ import responses
 from benchpress_scheduler.api import integrations as api
 from benchpress_scheduler.api import oauth
 from benchpress_scheduler.engine.validation import utcnow
-from benchpress_scheduler.integrations import state, zoho_oauth
+from benchpress_scheduler.integrations import oauth_connection, state, zoho_oauth
 from benchpress_scheduler.tests import test_int_jobs as base
 from benchpress_scheduler.tests.test_doctypes import make_user
 
@@ -230,10 +230,10 @@ class TestBeginOauth(ZohoCase):
 		self.assertTrue(q["redirect_uri"].endswith("/api/method/benchpress_scheduler.api.oauth.zoho_callback"))
 		self.assertRegex(q["state"], r"^[A-Za-z0-9_\-]{43}$")  # token_urlsafe(32) is 43 characters
 		self.assertNotIn(CLIENT_SECRET_VALUE, url)
-		ttl = frappe.cache.ttl(zoho_oauth._state_key(q["state"]))
+		ttl = frappe.cache.ttl(oauth_connection.state_key("zoho", q["state"]))
 		self.assertTrue(540 < ttl <= 600, ttl)
 		# the raw state is not the cache key
-		self.assertNotIn(q["state"], zoho_oauth._state_key(q["state"]).decode())
+		self.assertNotIn(q["state"], oauth_connection.state_key("zoho", q["state"]).decode())
 
 	def test_state_is_single_use_and_bound_to_the_user(self):
 		state_token = zoho_oauth.new_state(ADMIN, "workspace")

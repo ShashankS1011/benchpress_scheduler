@@ -285,7 +285,12 @@ class TestLogSettingsPatch(RolledBackCase):
 		self.assertEqual(self.scheduler_job_rows(), [])
 
 	def configure(self, days):
-		frappe.db.set_single_value("Scheduler Settings", "log_retention_days", days)
+		"""The value a site stored before the field left Scheduler Settings (it stays in the Singles table)."""
+		singles = frappe.qb.DocType("Singles")
+		frappe.db.delete("Singles", {"doctype": "Scheduler Settings", "field": "log_retention_days"})
+		frappe.qb.into(singles).columns(singles.doctype, singles.field, singles.value).insert(
+			"Scheduler Settings", "log_retention_days", str(days)
+		).run()
 
 	def test_creates_one_row_with_the_configured_days(self):
 		self.drop_scheduler_job_row()

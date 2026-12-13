@@ -43,9 +43,10 @@ class GmailCase(base.MailCase):
 		frappe.db.rollback()
 		for n in frappe.get_all("Email Account", filters={"connected_app": ("like", "benchpress-scheduler-gmail%")}, pluck="name"):
 			frappe.delete_doc("Email Account", n, force=True, ignore_permissions=True)
-		for n in frappe.get_all("Token Cache", filters={"connected_app": ("like", "benchpress-scheduler-gmail%")}, pluck="name"):
+		for n in frappe.get_all("Token Cache", filters={"connected_app": ("like", "benchpress-scheduler-%")}, pluck="name"):
 			frappe.delete_doc("Token Cache", n, force=True, ignore_permissions=True)
-		for n in frappe.get_all("Connected App", filters={"provider_name": google.CONNECTED_APP_PROVIDER_NAME}, pluck="name"):
+		providers = (google.CONNECTED_APP_PROVIDER_NAME, google.CALENDAR_APP_PROVIDER_NAME)
+		for n in frappe.get_all("Connected App", filters={"provider_name": ("in", providers)}, pluck="name"):
 			frappe.delete_doc("Connected App", n, force=True, ignore_permissions=True)
 		doc = frappe.get_doc("Google Settings")
 		doc.enable, doc.client_id, doc.client_secret = 0, "", ""
@@ -120,6 +121,8 @@ class TestBegin(GmailCase):
 		before = frappe.db.get_value("Connected App", {"provider_name": google.CONNECTED_APP_PROVIDER_NAME}, "name")
 		self.assertEqual(before, google.CONNECTED_APP_NAME)
 		self.as_user(H1)
+		frappe.utils.set_request(method="POST", path="/api/method/benchpress_scheduler.api.integrations.begin_gmail_connect")
+		self.addCleanup(setattr, frappe.local, "request", None)
 		url = api.begin_gmail_connect()["url"]
 		self.assertEqual(frappe.db.count("Connected App", {"provider_name": google.CONNECTED_APP_PROVIDER_NAME}), 1)
 		q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
@@ -128,7 +131,7 @@ class TestBegin(GmailCase):
 		self.assertEqual(q["client_id"], "FAKE-GOOGLE-CLIENT-ID.apps.example.com")
 		self.assertIn(google.CONNECTED_APP_NAME, q["redirect_uri"])
 		cache = frappe.get_doc("Token Cache", f"{before}-{H1}")
-		self.assertEqual(cache.success_uri, "/scheduler/integrations?gmail=1")
+		self.assertTrue(cache.success_uri.endswith("/scheduler/integrations?gmail=1"), cache.success_uri)
 		self.assertEqual(cache.state, q["state"])
 
 	def test_creates_connected_app_when_missing(self):

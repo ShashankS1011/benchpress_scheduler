@@ -24,7 +24,6 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import convert_utc_to_system_timezone, get_datetime
 
-from benchpress_scheduler import branding as branding_cache
 from benchpress_scheduler.demo import data as D
 from benchpress_scheduler.demo import load, tools
 from benchpress_scheduler.setup.install import BRANDING_DEFAULTS
@@ -66,16 +65,8 @@ class TestDemoStory(IntegrationTestCase):
 
 	def setUp(self):
 		frappe.set_user("Administrator")
-		# The Branding cache is shared through Redis with the site's web workers. Inside a test the record changes in
-		# a transaction that never commits, so a page request in another process (a browser run on the same site)
-		# reads the committed record and caches the old values under the shared key, and the next read here sees
-		# them. The test process gets a key of its own; the cache code itself still runs.
-		real_key = branding_cache.CACHE_KEY
-		self.addCleanup(frappe.cache.delete_value, real_key)
-		self.addCleanup(frappe.cache.delete_value, f"{real_key}:test:{os.getpid()}")
-		key = mock.patch.object(branding_cache, "CACHE_KEY", f"{real_key}:test:{os.getpid()}")
-		key.start()
-		self.addCleanup(key.stop)
+		# Branding is read through Frappe's document cache, which a save clears and a rollback clears again
+		frappe.clear_document_cache("Scheduler Branding", "Scheduler Branding")
 		# The story checks the default demo, where mail is muted; a configured mail catcher is off inside each test.
 		self._catcher = mock.patch.object(load, "_mail_catcher", return_value=None)
 		self._catcher.start()
@@ -115,7 +106,6 @@ class TestDemoStory(IntegrationTestCase):
 			with open(frappe.get_site_path("site_config.json"), "w") as fh:
 				fh.write(self.site_config)
 			frappe.local.conf.update(json.loads(self.site_config))
-		branding_cache.clear_cache()
 		frappe.clear_document_cache("Scheduler Branding", "Scheduler Branding")
 
 	# --------------------------------------------------------------------------------------- data
@@ -136,15 +126,17 @@ class TestDemoStory(IntegrationTestCase):
 
 	# -------------------------------------------------------------------------------------- reset
 	def test_reset_deletes_story_invites_and_keeps_core_users(self):
-		from benchpress_scheduler.api import admin
-
 		_quiet(load.reset)  # a clean start: a story run may have left invites behind
 		created = {u: frappe.db.get_value("User", u, "creation") for u in D.USER_EMAILS}
 		others = set(frappe.get_all("Scheduler Host", filters={"is_demo": 0, "user": ("not in", D.STORY_INVITES)}, pluck="name"))
-		with mock.patch.object(admin, "email_ready", return_value=False):  # no welcome mail in a test
-			frappe.set_user(ADMIN)
-			made = admin.invite_host(D.STORY_INVITES[0], D.STORY_HOST_NAME, "Asia/Kolkata")  # story step 5
-			frappe.set_user("Administrator")
+		from frappe.core.api.user_invitation import invite_by_email
+
+		frappe.set_user(ADMIN)  # story step 5: Settings > People invites a host
+		invite_by_email(D.STORY_INVITES[0], ["Scheduler Host"], "/scheduler", "benchpress_scheduler", host_full_name=D.STORY_HOST_NAME, host_time_zone="Asia/Kolkata")
+		frappe.set_user("Administrator")
+		invitation = frappe.get_last_doc("User Invitation", filters={"email": D.STORY_INVITES[0], "status": "Pending"})
+		invitation.accept(ignore_permissions=True)
+		made = frappe.db.get_value("Scheduler Host", {"user": D.STORY_INVITES[0]}, ["name", "display_name"], as_dict=True)
 		self.assertEqual(made["display_name"], D.STORY_HOST_NAME)
 		for email in D.STORY_INVITES[1:]:  # T7 runs, without a host row
 			frappe.get_doc(
@@ -153,9 +145,10 @@ class TestDemoStory(IntegrationTestCase):
 
 		out = load.reset()
 
-		self.assertTrue(out["ok"])
+		self.assertTrue(out["demo_day"])
 		self.assertEqual(frappe.db.count("User", {"name": ("in", D.STORY_INVITES)}), 0)
 		self.assertEqual(frappe.db.count("Scheduler Host", {"user": ("in", D.STORY_INVITES)}), 0)
+		self.assertEqual(frappe.db.count("User Invitation", {"email": ("in", D.STORY_INVITES)}), 0)
 		self.assertFalse(frappe.db.exists("Scheduler Host", made["name"]))
 		self.assertEqual({u: frappe.db.get_value("User", u, "creation") for u in D.USER_EMAILS}, created, "core users are never deleted")
 		self.assertEqual(frappe.db.count("Scheduler Host", {"user": ("in", D.USER_EMAILS)}), 4)
@@ -194,7 +187,7 @@ class TestDemoStory(IntegrationTestCase):
 		doc = frappe.get_doc("Scheduler Branding")
 		doc.update(values)
 		doc.save(ignore_permissions=True)
-		branding_cache.clear_cache()
+		frappe.clear_document_cache("Scheduler Branding", "Scheduler Branding")
 		return doc
 
 	def _logo_file(self, name: str, attached: bool) -> str:
@@ -295,7 +288,7 @@ class TestDemoStory(IntegrationTestCase):
 
 		info = load.reset()
 
-		self.assertTrue(info["ok"])
+		self.assertTrue(info["demo_day"])
 		self.assertEqual(frappe.db.count("Scheduler Host", {"user": ("in", D.USER_EMAILS), "is_active": 1}), 4)
 		self.assertEqual(frappe.db.count("Scheduler Team", {"slug": D.TEAM["slug"]}), 1)
 		self.assertEqual(frappe.db.count("Scheduler Event Type", {"is_demo": 1}), len(D.EVENT_TYPES))

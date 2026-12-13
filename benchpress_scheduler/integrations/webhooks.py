@@ -24,7 +24,7 @@ import secrets
 import frappe
 from frappe.utils import get_url
 
-from benchpress_scheduler.engine.validation import utcnow
+from benchpress_scheduler.engine.validation import get_json_field, utcnow
 from benchpress_scheduler.integrations import signing, ssrf
 from benchpress_scheduler.integrations.base import ProviderError, redact_text
 
@@ -63,22 +63,16 @@ def _iso(value) -> str | None:
 	return frappe.utils.get_datetime(value).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _as_dict(value) -> dict:
-	if isinstance(value, dict):
-		return value
-	try:
-		parsed = json.loads(value or "{}")
-	except (TypeError, ValueError):
-		return {}
-	return parsed if isinstance(parsed, dict) else {}
-
-
 def build_payload(booking, event: str, delivery_id: str, created_at) -> dict:
 	"""Payload version 1 of plan 3.7 for a Scheduler Booking document."""
 	et = frappe.db.get_value("Scheduler Event Type", booking.event_type, ["title", "slug", "kind"], as_dict=True) or {}
-	hosts = []
-	for h in booking.get("hosts") or []:
-		hosts.append({"name": frappe.db.get_value("Scheduler Host", h.host, "display_name") or ""})
+	names = [row.host for row in booking.get("hosts") or []]
+	display_names = {}
+	if names:
+		display_names = dict(
+			frappe.get_all("Scheduler Host", filters={"name": ("in", names)}, fields=["name", "display_name"], as_list=True)
+		)
+	hosts = [{"name": display_names.get(name) or ""} for name in names]
 	previous = None
 	if event == "booking.rescheduled":
 		for row in reversed(booking.get("history") or []):
@@ -105,7 +99,7 @@ def build_payload(booking, event: str, delivery_id: str, created_at) -> dict:
 			"end_utc": _iso(booking.end_utc),
 			"location": {"type": booking.get("location_type") or "", "text": booking.get("location_text") or ""},
 			"video_link": booking.get("join_url") or "",
-			"answers": _as_dict(booking.get("answers")),
+			"answers": get_json_field(booking.get("answers")),
 			"previous_start_utc": previous,
 			"booking_url": get_url(f"/scheduler/bookings/{uid}"),
 		},
@@ -294,7 +288,7 @@ def _log_test(webhook_name, delivery_id, status, reason, code, text, now) -> Non
 				"reason": redact_text(reason)[:500],
 				"response_code": code,
 				"response_excerpt": redact_text(text)[:500],
-				"payload": json.dumps({"delivery_id": delivery_id}),
+				"payload": {"delivery_id": delivery_id},
 			}
 		).insert(ignore_permissions=True)
 	except Exception:

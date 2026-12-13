@@ -18,14 +18,27 @@ see "Unverified" for `scheduler.localhost`).
 
 | # | Used for | Address |
 |---|----------|---------|
-| 1 | Google callback (Calendar and Meet) | `https://YOUR-SITE/api/method/benchpress_scheduler.api.oauth.google_callback` |
+| 1 | Google Calendar Connected App callback (Calendar and Meet) | `https://YOUR-SITE/api/method/frappe.integrations.doctype.connected_app.connected_app.callback/benchpress-scheduler-calendar` |
 | 2 | Gmail Connected App callback (host mailbox) | `https://YOUR-SITE/api/method/frappe.integrations.doctype.connected_app.connected_app.callback/<connected app name>` |
 | 3 | Zoho callback (CRM, Calendar, Meeting) | `https://YOUR-SITE/api/method/benchpress_scheduler.api.oauth.zoho_callback` |
 
-Address 2 is read from the Connected App record. Its name is normally `benchpress-scheduler-gmail`, created when a System Manager
-saves the Google client. The Google card under "Redirect addresses to register in Google Cloud" prints both addresses
-with a Copy button; a System Manager can also check the "Redirect URI" field of the Connected App "Benchpress Scheduler
-Gmail" in Desk. Addresses 1 and 2 both go on the same Google client.
+Addresses 1 and 2 belong to the two Connected Apps a System Manager creates by saving the Google client: "Benchpress
+Scheduler Calendar" (always named `benchpress-scheduler-calendar`) and "Benchpress Scheduler Gmail" (normally
+`benchpress-scheduler-gmail`). The Google card under "Redirect addresses to register in Google Cloud" prints both
+addresses with a Copy button; a System Manager can also check the "Redirect URI" field of each Connected App in Desk.
+Addresses 1 and 2 both go on the same Google client. Sites from before 12 Dec 2026 used
+`.../api/method/benchpress_scheduler.api.oauth.google_callback` for address 1; that address is gone.
+
+Google Calendar tokens live in Frappe's Token Cache (one per host), refreshed by Frappe's Connected App with these
+additions in `integrations/oauth_connection.py`: a refresh timeout, a 90 second expiry margin, no refresh at all inside
+the 3 second free/busy budget (a background job refreshes the token and the slot list uses its last answer), and a
+refused grant (Frappe then deletes the Token Cache) marking the connection "Needs reauth" and mailing the host once.
+Disconnect revokes the refresh token at Google first; Frappe itself never does. The callback (`api.oauth.
+connected_app_callback`, which replaces Frappe's for every Connected App on the site) refuses a missing, wrong or
+older-than-10-minutes state before Frappe exchanges the code; Frappe's own check lets a missing state through once a
+flow has finished. Frappe's code exchange in that callback has no timeout of its own. Zoho tokens stay
+on the Scheduler Connection row, because a Connected App has one fixed token address and Zoho's data centre and API
+address only arrive with the sign-in.
 
 ## 2. Google client
 

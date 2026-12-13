@@ -10,13 +10,14 @@
 // beside Save and the day row is marked. Deleting a schedule asks through UiAlertDialog (section 9 row 12).
 import { settingsTo } from '@/lib/settingsLink'
 import { computed, onMounted, ref } from 'vue'
+import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
-import DateOverrides from '@/components/host/DateOverrides.vue'
+import DateOverrides, { type DateOverride } from '@/components/host/DateOverrides.vue'
 import WeeklyHours, { type HourRange } from '@/components/host/WeeklyHours.vue'
 import { UiAlertDialog, UiButton, UiCombobox, UiDataState, UiInput, UiPanel, UiSelect, UiSkeleton, UiSwitch, UiVisuallyHidden, stateOf } from '@/components/ui'
 import { __ } from '@/i18n'
-import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { getMyHost } from '@/lib/myHost'
 import { browserZone, zoneOptions } from '@/lib/zones'
 import { session } from '@/stores/session'
 
@@ -26,9 +27,66 @@ interface Schedule {
   timezone: string
   is_default: number | boolean
   hours: HourRange[]
-  overrides: any[]
+  overrides: DateOverride[]
+}
+/** A Scheduler Schedule as frappe.client.get_list answers it, with its two child tables. */
+interface ScheduleDoc {
+  name: string
+  title: string
+  timezone: string
+  is_default: number
+  hours?: { weekday: string; start_time: string; end_time: string }[]
+  overrides?: { date_from: string; date_to?: string | null; is_unavailable: number; start_time?: string | null; end_time?: string | null }[]
 }
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const SCHEDULE = 'Scheduler Schedule'
+const HOUR_FIELDS = ['weekday', 'start_time', 'end_time']
+const OVERRIDE_FIELDS = ['date_from', 'date_to', 'is_unavailable', 'start_time', 'end_time']
+
+const scheduleList = createResource<ScheduleDoc[]>({ url: 'frappe.client.get_list', method: 'GET' })
+const insertDoc = createResource<{ name: string }>({ url: 'frappe.client.insert' })
+const setValue = createResource<{ name: string }>({ url: 'frappe.client.set_value' })
+const deleteDoc = createResource({ url: 'frappe.client.delete' })
+
+/** "9:00:00" as the screen shows it, "09:00"; the stored end of the day (23:59:59) is "24:00". */
+function clock(value?: string | null): string {
+  if (!value) return ''
+  const [hours, minutes, seconds] = String(value).split(':')
+  if (hours === '23' && minutes === '59' && seconds === '59') return '24:00'
+  return `${hours.padStart(2, '0')}:${(minutes || '00').padStart(2, '0')}`
+}
+function fromDoc(doc: ScheduleDoc): Schedule {
+  return {
+    name: doc.name,
+    title: doc.title,
+    timezone: doc.timezone,
+    is_default: doc.is_default ? 1 : 0,
+    hours: (doc.hours || []).map((row) => ({ day: row.weekday, start: clock(row.start_time), end: clock(row.end_time) })),
+    overrides: (doc.overrides || []).map((row) => ({
+      date: row.date_from,
+      ...(row.date_to && row.date_to !== row.date_from ? { date_to: row.date_to } : {}),
+      is_unavailable: row.is_unavailable ? 1 : 0,
+      start: clock(row.start_time),
+      end: clock(row.end_time),
+    })),
+  }
+}
+/** The schedule's fields as the DocType names them; the server stores 24:00 as the end of the day. */
+function toDoc(s: Schedule): Record<string, any> {
+  return {
+    title: s.title.trim(),
+    timezone: s.timezone,
+    is_default: s.is_default ? 1 : 0,
+    hours: s.hours.map((row) => ({ weekday: row.day, start_time: row.start, end_time: row.end })),
+    overrides: (s.overrides || []).map((row) => ({
+      date_from: row.date,
+      date_to: row.date_to || null,
+      is_unavailable: row.is_unavailable ? 1 : 0,
+      start_time: row.is_unavailable ? null : row.start || null,
+      end_time: row.is_unavailable ? null : row.end || null,
+    })),
+  }
+}
 
 // An admin with no host profile has no schedule to edit (the server answers an empty list and refuses a save).
 const noHost = !session.host
@@ -81,8 +139,13 @@ async function load(keep?: string) {
   if (!loaded.value) loading.value = true
   loadError.value = null
   try {
-    const rows = await api.get<Schedule[]>('host.list_schedules')
-    schedules.value = Array.isArray(rows) ? rows : []
+    const rows = await scheduleList.fetch({
+      doctype: SCHEDULE,
+      fields: ['name', 'title', 'timezone', 'is_default', { hours: HOUR_FIELDS }, { overrides: OVERRIDE_FIELDS }],
+      order_by: 'is_default desc, creation asc',
+      limit_page_length: 100,
+    })
+    schedules.value = Array.isArray(rows) ? rows.map(fromDoc) : []
     loaded.value = true
     if (!schedules.value.length) {
       show(blank(), '')
@@ -144,18 +207,15 @@ async function save() {
   }
   saving.value = true
   try {
-    const payload: Record<string, any> = {
-      title: form.value.title.trim(),
-      timezone: form.value.timezone,
-      is_default: form.value.is_default ? 1 : 0,
-      hours: form.value.hours,
-      overrides: form.value.overrides || [],
-    }
-    if (current.value) payload.name = current.value
-    const saved = await api.post<Schedule>('host.save_schedule', { schedule: payload })
+    const values = toDoc(form.value)
+    const saved = current.value
+      ? await setValue.submit({ doctype: SCHEDULE, name: current.value, fieldname: values })
+      : await insertDoc.submit({ doc: { ...values, doctype: SCHEDULE, host: await getMyHost() } })
     await load(saved?.name || current.value)
     savedNote.value = true
   } catch (e: any) {
+    const named = e?.data?.fields
+    if (named && typeof named === 'object' && named.title) titleError.value = String(named.title)
     const msg = errorMessage(e)
     saveError.value = __('Not saved. {0}', [msg])
     errorDay.value = DAYS.find((d) => msg.includes(d) || msg.includes(__(d))) || ''
@@ -172,7 +232,7 @@ async function remove() {
   deleting.value = true
   deleteError.value = ''
   try {
-    await api.post('host.delete_schedule', { name: current.value })
+    await deleteDoc.submit({ doctype: SCHEDULE, name: current.value })
     confirmDelete.value = false
     savedNote.value = false
     await load()

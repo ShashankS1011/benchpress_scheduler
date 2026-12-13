@@ -1,18 +1,22 @@
 <script setup lang="ts">
 // People (S-10, T-29; admin only): every host profile, who has not signed in yet, invite a host, send the invite
 // again, switch a host on or off. ux spec 44 sections 3.6, 6.8, 9 (row 6) and 10 (rows 36, 37).
-// The server holds the rules: an invited user gets the Scheduler Host role only (admin.invite_host), and every
-// admin.* method answers 403 to anyone who is not a workspace admin. A host never sees this screen: the router sends
-// them to /forbidden (router meta.admin). The six states go through UiDataState: loading (nothing for a second, then
-// four row outlines), empty, error with Try again, forbidden (403), offline (never loaded while offline), ready.
-// Photos: host.list_hosts_for_picker (an existing call, no API change) gives each active host's photo, the same picture
-// the header shows, so a person has one face on both (48-ceo-review M15); without one, or if that call fails, the
-// avatar shows the initials.
+// Invitations are Frappe's User Invitation (frappe.core.api.user_invitation, app benchpress_scheduler): the app's hook
+// lets an admin invite with the Scheduler Host role only, and the host profile is made when the person accepts, so a
+// pending invitation shows in its own list (Resend, Cancel) until then. Inviting needs outgoing email: Frappe sends the
+// invitation at once. Every admin.* method answers 403 to anyone who is not a workspace admin. A host never sees this
+// screen: the router sends them to /forbidden (router meta.admin). The six states go through UiDataState: loading
+// (nothing for a second, then four row outlines), empty, error with Try again, forbidden (403), offline (never loaded
+// while offline), ready.
+// Photos: each host's photo from their Scheduler Host record, the same picture the header shows, so a person has one
+// face on both (48-ceo-review M15); without one, or if that read fails, the avatar shows the initials.
 // Invite state: admin.list_invite_states answers one row per host with the same `name` as admin.list_hosts
-// (signed_in, invited_at, can_resend); the page joins them on `name`. If that call fails, the list still shows.
+// (signed_in, invited_at, can_resend, invitation); the page joins them on `name`. If that call fails, the list still
+// shows.
 // Asking first: switching off a host who has bookings to come asks through UiAlertDialog (focus on "Keep on");
 // switching on, or off with nothing to come, acts at once and the kept toast says what it means (section 10, row 37).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import {
   UiAlertDialog,
@@ -37,7 +41,7 @@ import { __, plural } from '@/i18n'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/lib/toast'
 import { browserZone, canonicalZone, zoneOptions } from '@/lib/zones'
-import { loadSetup } from '@/stores/setup'
+import { isWaitingOn, loadSetup } from '@/stores/setup'
 import { connection } from '@/stores/ui'
 
 // user_enabled 0: their user account is disabled, so they take no bookings (R-07). upcoming: their bookings still to
@@ -54,15 +58,40 @@ interface HostRow {
   teams?: string[]
 }
 // admin.list_invite_states (41-api-changes.md, T-19): no address in it; invited_at is null once signed in.
+// invitation: the pending User Invitation a Resend sends again ("" when a Resend invites them afresh).
 interface InviteState {
   name: string
   signed_in: number
   invited_at: string | null
   can_resend: number
+  invitation?: string
 }
+// frappe.core.api.user_invitation.get_pending_invitations
+interface PendingInvitation {
+  name: string
+  email: string
+  roles: string[]
+}
+// frappe.core.api.user_invitation.invite_by_email
+interface InviteAnswer {
+  invited_emails?: string[]
+  pending_invite_emails?: string[]
+  accepted_invite_emails?: string[]
+  disabled_user_emails?: string[]
+}
+
+const APP_NAME = 'benchpress_scheduler'
+const HOST_ROLE = 'Scheduler Host'
+const hostRecords = createResource<{ name: string; photo?: string }[]>({ url: 'frappe.client.get_list', method: 'GET' })
+const pendingInvitations = createResource<PendingInvitation[]>({ url: 'frappe.core.api.user_invitation.get_pending_invitations', method: 'GET' })
+const inviteByEmail = createResource<InviteAnswer>({ url: 'frappe.core.api.user_invitation.invite_by_email' })
+const resendInvitation = createResource({ url: 'frappe.core.api.user_invitation.resend_invitation' })
+const cancelInvitation = createResource({ url: 'frappe.core.api.user_invitation.cancel_invitation' })
+const changeHost = createResource<{ is_active?: number }>({ url: 'frappe.client.set_value' })
 
 const rows = ref<HostRow[]>([])
 const invites = ref<Record<string, InviteState>>({})
+const pending = ref<PendingInvitation[]>([])
 const photos = ref<Record<string, string>>({})
 const loaded = ref(false)
 const loading = ref(true)
@@ -88,9 +117,24 @@ async function loadInvites() {
   }
 }
 
+/** The app's pending host invitations; Frappe makes the host profile when one is accepted. */
+async function fetchPending(): Promise<PendingInvitation[]> {
+  try {
+    const r = await pendingInvitations.submit({ app_name: APP_NAME })
+    return Array.isArray(r) ? r.filter((i) => i && i.email && (i.roles || []).includes(HOST_ROLE)) : []
+  } catch {
+    return [] // the hosts still show; a later load tries again
+  }
+}
+
 async function loadPhotos() {
   try {
-    const r = await api.get<{ name: string; photo?: string }[]>('host.list_hosts_for_picker', {})
+    const r = await hostRecords.submit({
+      doctype: 'Scheduler Host',
+      fields: ['name', 'photo'],
+      filters: [['photo', 'is', 'set']],
+      limit_page_length: 0,
+    })
     photos.value = Object.fromEntries((Array.isArray(r) ? r : []).filter((h) => h && h.name && h.photo).map((h) => [h.name, String(h.photo)]))
   } catch {
     // The initials show instead.
@@ -104,9 +148,10 @@ async function load() {
   error.value = null
   if (!loaded.value) startSlowTimer()
   try {
-    const [r] = await Promise.all([api.get<HostRow[]>('admin.list_hosts', {}), loadInvites(), loadPhotos()])
+    const [r, waiting] = await Promise.all([api.get<HostRow[]>('admin.list_hosts', {}), fetchPending(), loadInvites(), loadPhotos()])
     if (my === seq) {
       rows.value = Array.isArray(r) ? r : []
+      pending.value = waiting
       loaded.value = true
     }
   } catch (e) {
@@ -115,7 +160,10 @@ async function load() {
     if (my === seq) loading.value = false
   }
 }
-onMounted(load)
+onMounted(() => {
+  load()
+  loadSetup()
+})
 // "It loads when you are back online" (section 6.0): a page that never loaded tries again when the link returns.
 watch(
   () => connection.offline,
@@ -194,6 +242,11 @@ const manyCount = computed(() => parsePeople(many.value).people.length)
 const sending = ref(false)
 const inviteError = ref<unknown>(null)
 const inviteFailed = ref('')
+/** Frappe sends an invitation at once, so inviting waits for the outgoing email account. */
+const emailMissing = computed(() => isWaitingOn('email'))
+const hostUsers = computed(() => new Set(rows.value.map((h) => (h.user || '').toLowerCase())))
+// A host profile is made when the invitation is accepted; until then the invitation shows on its own.
+const pendingShown = computed(() => pending.value.filter((i) => !hostUsers.value.has(i.email.toLowerCase())))
 
 function openInvite() {
   form.value = { full_name: '', email: '', timezone: browserZone() }
@@ -208,6 +261,26 @@ function openInvite() {
 function keepFocus(e: MouseEvent) {
   if (e.button === 0) e.preventDefault()
 }
+
+/** Invite one address with the host role. Answers why it was not invited, or '' when the invitation went out. */
+async function sendInvite(email: string, fullName: string, zone: string, { host = false } = {}): Promise<string> {
+  const address = email.trim().toLowerCase()
+  if (!host && hostUsers.value.has(address)) return __('{0} is already a host.', [address])
+  const r = await inviteByEmail.submit({
+    emails: address,
+    roles: [HOST_ROLE],
+    redirect_to_path: '/scheduler',
+    app_name: APP_NAME,
+    host_full_name: fullName.trim(),
+    host_time_zone: zone,
+  })
+  if (r?.invited_emails?.includes(address)) return ''
+  if (r?.pending_invite_emails?.includes(address)) return __('{0} already has an invitation waiting. Send it again from the list.', [address])
+  if (r?.accepted_invite_emails?.includes(address)) return __('{0} already accepted an invitation.', [address])
+  if (r?.disabled_user_emails?.includes(address)) return __('{0}: their sign-in is turned off. Turn it on first.', [address])
+  return __('{0} was not invited.', [address])
+}
+
 async function inviteMany() {
   manyError.value = ''
   manyDone.value = []
@@ -219,13 +292,14 @@ async function inviteMany() {
   }
   sending.value = true
   const keep: string[] = [...bad]
-  let mailMissing = false
   for (const b of bad) manyFailed.value.push(__('{0}: not an email address like name@example.com.', [b]))
   for (const p of people) {
     try {
-      const r = await api.post<HostRow & { welcome_mail_queued?: boolean }>('admin.invite_host', { email: p.email, full_name: p.name, timezone: form.value.timezone })
-      manyDone.value.push(__('{0} <{1}>', [p.name, p.email]))
-      if (!r?.welcome_mail_queued) mailMissing = true
+      const why = await sendInvite(p.email, p.name, form.value.timezone)
+      if (why) {
+        manyFailed.value.push(why)
+        keep.push(p.line)
+      } else manyDone.value.push(__('{0} <{1}>', [p.name, p.email]))
     } catch (err) {
       manyFailed.value.push(__('{0}: {1}', [p.email, errorMessage(err)]))
       keep.push(p.line)
@@ -235,54 +309,57 @@ async function inviteMany() {
   many.value = keep.join('\n')
   await load()
   loadSetup({ fresh: true })
-  if (mailMissing) toast.warning(__('Invited, but no set-password email was sent because outgoing email is not set up yet.'))
   if (!keep.length) open.value = false
 }
 
 async function invite() {
+  if (emailMissing.value) return
   if (mode.value === 'many') return inviteMany()
   sending.value = true
   inviteError.value = null
   inviteFailed.value = ''
   try {
-    const r = await api.post<HostRow & { welcome_mail_queued?: boolean }>('admin.invite_host', {
-      email: form.value.email.trim(),
-      full_name: form.value.full_name.trim(),
-      timezone: form.value.timezone,
-    })
+    const why = await sendInvite(form.value.email, form.value.full_name, form.value.timezone)
+    if (why) {
+      inviteFailed.value = why
+      return
+    }
     open.value = false
+    // No success toast: the invitation shows in the list as "Invited, not accepted yet" (section 10, row 36).
     await load()
-    // No success toast: the new row reads "Invited, not signed in yet" (section 10, row 36). The warning stays.
-    if (!r?.welcome_mail_queued) toast.warning(__('Invited, but no set-password email was sent because outgoing email is not set up yet.'))
     loadSetup({ fresh: true })
   } catch (err: any) {
     // A refusal that names a field shows by that field (UiForm keeps every typed value); anything else under the fields.
     const fields = err?.data?.fields
     if (fields && typeof fields === 'object' && Object.keys(fields).length) inviteError.value = err
-    else inviteFailed.value = __('Not saved. {0}', [errorMessage(err)])
+    else if (err?.exc_type === 'InvalidEmailAddressError') inviteError.value = { data: { fields: { email: __('Enter a valid email address.') } } }
+    else inviteFailed.value = __('Not sent. {0}', [errorMessage(err)])
   } finally {
     sending.value = false
   }
 }
 
-// -- resend (section 6.8): a polite line in the row says what happened --
+// -- resend (section 6.8): a polite line in the row says what happened. The app limits how often an invitation is
+// sent again; past the limit Frappe answers 429 ("Too many requests").
 const resending = ref<string | null>(null)
 const resent = ref<Record<string, string>>({})
 const resendFailed = ref<Record<string, string>>({})
-const RESEND_CODES = ['RATE_LIMITED', 'NOT_CONFIGURED', 'INVALID', 'NOT_FOUND']
 
+/** A host who never signed in: their pending invitation again, else a fresh invitation. */
 async function resend(h: HostRow) {
   resending.value = h.name
   resent.value = { ...resent.value, [h.name]: '' }
   resendFailed.value = { ...resendFailed.value, [h.name]: '' }
   try {
-    const r = await api.post<{ welcome_mail_queued?: boolean }>('admin.resend_invite', { name: h.name })
-    if (r?.welcome_mail_queued) resent.value = { ...resent.value, [h.name]: __('Invite email queued again.') }
-    else resendFailed.value = { ...resendFailed.value, [h.name]: __('Not sent. Try again in a few minutes.') }
-  } catch (e: any) {
-    // RATE_LIMITED and NOT_CONFIGURED carry a sentence written for people: show it as the server wrote it.
-    const known = e?.code && RESEND_CODES.includes(e.code) && Array.isArray(e.messages) && e.messages.length
-    resendFailed.value = { ...resendFailed.value, [h.name]: known ? errorMessage({ messages: e.messages }) : errorMessage(e) }
+    const invitation = invites.value[h.name]?.invitation
+    if (invitation) await resendInvitation.submit({ name: invitation, app_name: APP_NAME })
+    else {
+      const why = await sendInvite(h.user, h.display_name, h.timezone, { host: true })
+      if (why) throw new Error(why)
+    }
+    resent.value = { ...resent.value, [h.name]: __('Invitation sent again.') }
+  } catch (e) {
+    resendFailed.value = { ...resendFailed.value, [h.name]: errorMessage(e) }
   } finally {
     resending.value = null
   }
@@ -293,6 +370,52 @@ async function resend(h: HostRow) {
     document.querySelector<HTMLElement>(`[data-resend-result="${CSS.escape(h.name)}"]`)?.focus()
   }
 }
+
+// -- pending invitations: send again, or cancel (Frappe tells them it is cancelled, so it asks first) --
+const invitationBusy = ref<string | null>(null)
+const invitationNote = ref<Record<string, string>>({})
+const invitationFailed = ref<Record<string, string>>({})
+async function resendPending(i: PendingInvitation) {
+  invitationBusy.value = i.name
+  invitationNote.value = { ...invitationNote.value, [i.name]: '' }
+  invitationFailed.value = { ...invitationFailed.value, [i.name]: '' }
+  try {
+    await resendInvitation.submit({ name: i.name, app_name: APP_NAME })
+    invitationNote.value = { ...invitationNote.value, [i.name]: __('Invitation sent again.') }
+  } catch (e) {
+    invitationFailed.value = { ...invitationFailed.value, [i.name]: errorMessage(e) }
+  } finally {
+    invitationBusy.value = null
+  }
+}
+const cancelling = ref<PendingInvitation | null>(null)
+const cancelOpen = ref(false)
+const cancelError = ref('')
+function askCancel(i: PendingInvitation) {
+  cancelling.value = i
+  cancelError.value = ''
+  cancelOpen.value = true
+}
+async function confirmCancel() {
+  const i = cancelling.value
+  if (!i) return
+  invitationBusy.value = i.name
+  try {
+    await cancelInvitation.submit({ name: i.name, app_name: APP_NAME })
+    pending.value = pending.value.filter((x) => x.name !== i.name)
+    cancelOpen.value = false
+    loadSetup({ fresh: true })
+  } catch (e) {
+    cancelError.value = __('Not cancelled. {0}', [errorMessage(e)])
+  } finally {
+    invitationBusy.value = null
+  }
+}
+const invitationColumns = computed<UiColumn[]>(() => [
+  { key: 'email', label: __('Email'), primary: true },
+  { key: 'state', label: __('State') },
+  { key: 'actions', label: __('Actions'), action: true, align: 'right' },
+])
 
 // -- switch on or off --
 // Switching off a host with bookings still to come asks first and says those bookings stay (section 9, row 6).
@@ -313,10 +436,10 @@ async function setActive(h: HostRow, active: boolean) {
   busy.value = h.name
   const asked = switchOffOpen.value && switchingOff.value === h
   try {
-    const r = await api.post<HostRow>('admin.set_host_active', { name: h.name, active })
-    Object.assign(h, { is_active: r?.is_active ?? (active ? 1 : 0), upcoming: r?.upcoming ?? h.upcoming })
+    const r = await changeHost.submit({ doctype: 'Scheduler Host', name: h.name, fieldname: 'is_active', value: active ? 1 : 0 })
+    Object.assign(h, { is_active: r?.is_active ?? (active ? 1 : 0) })
     if (asked) switchOffOpen.value = false
-    const kept = !active && r?.upcoming ? ' ' + upcomingLine(r.upcoming) : ''
+    const kept = !active && h.upcoming ? ' ' + upcomingLine(h.upcoming) : ''
     toast.success(active ? __('{0} is on.', [h.display_name]) : __('{0} is off. Their booking pages show "Page not found".', [h.display_name]) + kept)
   } catch (e) {
     // In the dialog the error shows under its body and the dialog stays open; a switch with no dialog uses a toast.
@@ -361,7 +484,7 @@ async function setActive(h: HostRow, active: boolean) {
       <template #empty>
         <div class="max-w-[30rem] py-6" data-testid="people-empty">
           <h2 class="text-md font-semibold text-ink">{{ __('No hosts yet') }}</h2>
-          <p class="mt-1 text-sm text-ink-2">{{ __('Invite the people who take bookings. Each gets an email to set a password.') }}</p>
+          <p class="mt-1 text-sm text-ink-2">{{ __('Invite the people who take bookings. Each gets an email invitation to accept.') }}</p>
           <UiButton class="mt-4" variant="secondary" icon="lucide-user-plus" :label="__('Invite host')" data-testid="people-empty-invite" @click="openInvite" />
         </div>
       </template>
@@ -444,6 +567,61 @@ async function setActive(h: HostRow, active: boolean) {
       </UiPanel>
     </UiDataState>
 
+    <UiPanel v-if="loaded && pendingShown.length" :title="__('Invitations')" flush class="mt-6" data-testid="people-invitations">
+      <UiTable :columns="invitationColumns" :rows="pendingShown" row-key="name" :hover="false" :caption="__('Invitations')" :row-testid="(i) => 'invitation-' + i.email">
+        <template #cell-email="{ row: i }">
+          <span class="block max-w-[18rem] text-ink [overflow-wrap:anywhere] sm:truncate" :title="i.email">{{ i.email }}</span>
+        </template>
+        <template #cell-state="{ row: i }">
+          <div class="flex flex-col gap-1.5 max-sm:items-end">
+            <UiBadge tone="info">{{ __('Invited, not accepted yet') }}</UiBadge>
+            <p v-if="invitationNote[i.name]" role="status" class="text-sm text-ink-2" :data-testid="'invitation-resent-' + i.name">{{ invitationNote[i.name] }}</p>
+            <p v-if="invitationFailed[i.name]" role="alert" class="max-w-[22rem] text-sm font-medium text-danger" :data-testid="'invitation-error-' + i.name">
+              {{ invitationFailed[i.name] }}
+            </p>
+          </div>
+        </template>
+        <template #cell-actions="{ row: i }">
+          <div class="flex items-center justify-end gap-2">
+            <UiButton
+              variant="quiet"
+              size="sm"
+              :label="__('Resend')"
+              :loading="invitationBusy === i.name && !cancelOpen"
+              :loading-text="__('Resending')"
+              :disabled="emailMissing"
+              :aria-label="__('Resend the invite to {0}', [i.email])"
+              :data-testid="'invitation-resend-' + i.name"
+              @click="resendPending(i)"
+            />
+            <UiButton
+              variant="quiet"
+              size="sm"
+              :label="__('Cancel')"
+              :aria-label="__('Cancel the invitation to {0}', [i.email])"
+              :data-testid="'invitation-cancel-' + i.name"
+              @click="askCancel(i)"
+            />
+          </div>
+        </template>
+      </UiTable>
+    </UiPanel>
+
+    <UiAlertDialog
+      v-model:open="cancelOpen"
+      :title="__('Cancel the invitation to {0}?', [cancelling?.email || ''])"
+      :description="__('The link in their email stops working, and they get an email saying the invitation is cancelled.')"
+      :confirm-label="__('Cancel invitation')"
+      :cancel-label="__('Keep invitation')"
+      :loading="!!cancelling && invitationBusy === cancelling.name"
+      confirm-testid="invitation-cancel-confirm"
+      cancel-testid="invitation-cancel-keep"
+      data-testid="invitation-cancel-dialog"
+      @confirm="confirmCancel"
+    >
+      <p v-if="cancelError" role="alert" class="text-sm font-medium text-danger" data-testid="invitation-cancel-error">{{ cancelError }}</p>
+    </UiAlertDialog>
+
     <UiAlertDialog
       v-model:open="switchOffOpen"
       :title="__('Switch {0} off?', [switchingOff?.display_name || ''])"
@@ -523,7 +701,10 @@ async function setActive(h: HostRow, active: boolean) {
             @click="mode = mode === 'one' ? 'many' : 'one'"
           />
         </div>
-        <p class="text-sm text-ink-2">{{ __('They get an email with a link to set a password. They see their own bookings and nothing else.') }}</p>
+        <p class="text-sm text-ink-2">{{ __('They get an email invitation. Accepting it sets a password. They see their own bookings and nothing else.') }}</p>
+        <p v-if="emailMissing" role="status" class="text-sm font-medium text-ink" data-testid="invite-email-missing">
+          {{ __('Outgoing email is not set up yet, so no invitation can be sent. A System Manager adds the email account in Settings › Email.') }}
+        </p>
         <p v-if="inviteFailed" role="alert" class="text-sm font-medium text-danger" data-testid="invite-error">{{ inviteFailed }}</p>
         <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
           <UiButton :label="__('Cancel')" data-testid="invite-cancel" @click="open = false" />
@@ -533,6 +714,7 @@ async function setActive(h: HostRow, active: boolean) {
             variant="primary"
             type="submit"
             :loading="sending"
+            :disabled="emailMissing"
             :label="mode === 'many' && manyCount > 1 ? __('Send {0} invites', [manyCount]) : __('Send invite')"
             data-testid="invite-send"
             @mousedown="keepFocus"

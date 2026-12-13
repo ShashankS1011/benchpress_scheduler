@@ -29,6 +29,7 @@ from benchpress_scheduler.integrations import state
 from benchpress_scheduler.patches import booking_host_once
 from benchpress_scheduler.permissions import booking_reach
 from benchpress_scheduler.tests import factory
+from benchpress_scheduler.tests.test_int_jobs import give_google_token
 
 BOOKING = "Scheduler Booking"
 HOST_ROW = "Scheduler Booking Host"
@@ -408,7 +409,10 @@ class TestScaleReads(IntegrationTestCase):
 			doc = frappe.get_doc(
 				{"doctype": "Scheduler Connection", "provider": provider, "scope": "Host", "user": user, "status": "Active"}
 			)
-			if refresh_token:
+			if refresh_token and provider == "Google":
+				give_google_token(user)
+				self.addCleanup(frappe.db.delete, "Token Cache", {"user": user})
+			elif refresh_token:
 				doc.refresh_token = refresh_token
 			doc.flags.ignore_permissions = True
 			return doc.insert().name
