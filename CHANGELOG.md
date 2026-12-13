@@ -175,7 +175,8 @@ run `bench build --app benchpress_scheduler`.
 
 ### Added
 
-- **How-to videos and Watch how buttons.** Four narrated, captioned walkthroughs of the real app: create an event type, create a team, set up round robin, and how it all works. A **Watch how** button opens the right one on Event types and the event type editor (the round robin video once the event type belongs to a team), on Teams, and **How it works** on the Dashboard. The video never autoplays, has its captions in the picture (an English captions file comes with it), and ships with the app under `/assets/benchpress_scheduler/videos/`. See [How-to videos](docs/VIDEOS.md).
+- **How-to videos and Watch how buttons.** Eleven narrated, captioned walkthroughs of the real app, one for every section (dashboard, event types step by step, round robin, share and embed, bookings, availability, create a team, teams, reports, settings and Install app, and how it all works), with live typing. Every section has a **Watch how** button (a small menu where a section has several videos); the Settings dialog has one under its sections. The video never autoplays, has its captions in the picture (an English captions file comes with it), and ships with the app under `/assets/benchpress_scheduler/videos/`. See [How-to videos](docs/VIDEOS.md).
+- **Install app shows the app's icon** in the user menu, the icon the installed app gets, instead of a generic download icon.
 - **Settings › Sign-in and Sign-in for other apps** (Benchpress staff): every way in on one list with the lock-out
   guard, sign-in providers (Google, Office 365, GitHub, Facebook, Salesforce, Keycloak, fairlogin and custom ones) on
   Frappe's Social Login Key, and OAuth clients on Frappe's OAuth Client. The sign-in page lists providers A to Z, in two

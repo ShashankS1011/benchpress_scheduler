@@ -6,7 +6,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import WatchVideo from '../WatchVideo.vue'
 import type { VideoId } from '@/lib/videos'
 
-const show = (props: { video: VideoId; label?: string }) =>
+const show = (props: { video?: VideoId; videos?: VideoId[]; label?: string }) =>
   mount(WatchVideo, { props, attachTo: document.body, global: { mocks: { __: (s: string, a?: string[]) => (a || []).reduce((t, v, i) => t.replace(`{${i}}`, v), s) } } })
 
 describe('Watch how', () => {
@@ -30,10 +30,16 @@ describe('Watch how', () => {
     w.unmount()
   })
 
-  it('follows its video prop: a team event type switches to the round robin video', async () => {
-    const w = show({ video: 'create-event-type' })
-    await w.setProps({ video: 'round-robin' })
-    expect(w.get('[data-testid=watch-round-robin]').attributes('aria-label')).toBe('Watch how: Set up round robin')
+  it('several videos: a menu names each, and the chosen one opens', async () => {
+    const w = show({ videos: ['teams', 'create-team', 'round-robin'] })
+    const trigger = w.get('[data-testid=watch-menu]')
+    trigger.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await flushPromises()
+    const items = [...document.querySelectorAll('[data-testid^=watch-item-]')].map((e) => e.textContent?.trim())
+    expect(items).toEqual(['Teams', 'Create a team', 'Set up round robin'])
+    ;(document.querySelector('[data-testid=watch-item-create-team]') as HTMLElement).click()
+    await flushPromises()
+    expect(document.querySelector('[data-testid=watch-player-create-team] source')!.getAttribute('src')).toBe('/assets/benchpress_scheduler/videos/create-team.mp4')
     w.unmount()
   })
 })

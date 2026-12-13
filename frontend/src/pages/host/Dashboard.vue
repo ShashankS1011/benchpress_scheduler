@@ -257,7 +257,7 @@ async function confirmDecline() {
 <template>
   <PageHeader :title="__('Dashboard')" :subtitle="today">
     <template #actions>
-      <WatchVideo video="how-it-works" :label="__('How it works')" />
+      <WatchVideo :videos="['dashboard', 'how-it-works']" />
     </template>
   </PageHeader>
 

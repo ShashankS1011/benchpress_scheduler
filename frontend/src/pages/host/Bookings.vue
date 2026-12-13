@@ -13,6 +13,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import PageHeader from '@/components/common/PageHeader.vue'
+import WatchVideo from '@/components/common/WatchVideo.vue'
 import BookingTable, { type BookingRow } from '@/components/host/BookingTable.vue'
 import DateFilter from '@/components/host/DateFilter.vue'
 import { absoluteUrl, useCopy } from '@/components/host/eventtype/clipboard'
@@ -262,7 +263,9 @@ async function decline() {
 </script>
 
 <template>
-  <PageHeader :title="__('Bookings')" :subtitle="__('Times in {0}', [zoneLabel()])" subtitle-testid="zone-note" />
+  <PageHeader :title="__('Bookings')" :subtitle="__('Times in {0}', [zoneLabel()])" subtitle-testid="zone-note">
+    <template #actions><WatchVideo video="bookings" /></template>
+  </PageHeader>
 
   <UiDataState v-if="forbidden" state="forbidden">
     <template #forbidden>

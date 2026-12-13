@@ -10,6 +10,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '@/components/common/PageHeader.vue'
+import WatchVideo from '@/components/common/WatchVideo.vue'
 import DateFilter from '@/components/host/DateFilter.vue'
 import BookingsChart, { type SeriesPoint } from '@/components/host/reports/BookingsChart.vue'
 import BreakdownTable, { type BreakdownRow } from '@/components/host/reports/BreakdownTable.vue'
@@ -282,7 +283,9 @@ async function exportCsv() {
 </script>
 
 <template>
-  <PageHeader :title="__('Reports')" :subtitle="rangeText || undefined" />
+  <PageHeader :title="__('Reports')" :subtitle="rangeText || undefined">
+    <template #actions><WatchVideo video="reports" /></template>
+  </PageHeader>
   <p v-if="report" class="-mt-4 mb-6 text-sm text-ink-2" data-testid="report-note">
     {{ __('Dates are in {0}. Changes compare with {1}.', [report.period.zone, compareText]) }}
     <template v-if="clipped">{{ ' ' + plural(report.export_limit, 'The CSV export holds the first {0} booking.', 'The CSV export holds the first {0} bookings.', nf.format(report.export_limit)) }}</template>
