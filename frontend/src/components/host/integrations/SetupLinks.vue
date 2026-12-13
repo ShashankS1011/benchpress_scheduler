@@ -8,7 +8,7 @@ import { UiLink } from '@/components/ui'
 
 const props = defineProps<{ provider: string }>()
 
-const GUIDE = 'https://github.com/Venkateshvenki404224/benchpress_scheduler/blob/main/docs/INTEGRATIONS.md'
+const GUIDE = 'https://github.com/Venkateshvenki404224/benchpress_scheduler/blob/develop/docs/INTEGRATIONS.md'
 
 const links = computed(() =>
   props.provider === 'google'
