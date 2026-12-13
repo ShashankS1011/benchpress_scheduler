@@ -14,6 +14,15 @@ run `bench build --app benchpress_scheduler`.
 
 ### Upgrade notes
 
+- **Zoho is removed from this branch.** Zoho CRM, Zoho Calendar, Zoho Meeting, the Zoho keys and the Zoho Mail
+  preset in Settings › Email are gone, because they were never verified against a live Zoho account. The work is kept
+  on the `zoho-integration` branch. Google Calendar, Meet and Gmail are unchanged. Migrate runs the `remove_zoho`
+  patch: it deletes Zoho connections and their stored tokens, deletes the Zoho and CRM rows of the activity
+  log, moves event types that used "Zoho Meeting" to Jitsi, keeps the join link of past "Zoho Meeting" bookings as a
+  custom link, and deletes the Scheduler Integration Settings DocType with its data. Any SMTP server can still be
+  entered by hand. **Breaking for API callers:** `integrations.save_zoho_client`, `integrations.save_crm_settings` and
+  `oauth.zoho_callback` are removed; `integrations.get_cards` no longer returns `crm_settings` and its cards no longer
+  carry `dc`; the `integrations` step of `host.get_setup_state` reports `{google}` only.
 - **Frappe 16.50 or later is required** (`pyproject.toml`, and `required_frappe_version` in `hooks.py`). Booking
   mail now relies on Frappe's own mail redaction (16.28) and on a background job keeping the site language (16.50).
 - **Migrate runs new patches:** new booking indexes (one covering index replaces three), a host is listed once per
@@ -34,8 +43,7 @@ run `bench build --app benchpress_scheduler`.
 - **Migrate moves Google Calendar tokens.** Each host's stored Google tokens move into the Token Cache of the new
   Connected App "Benchpress Scheduler Calendar" (made from the Google client in Google Settings), and are then removed
   from Scheduler Connection. A host connection that cannot move (no Google client saved, or no refresh token) is
-  marked "Needs reauth" and its host is asked to connect again. Zoho connections are not touched. Safe to run more
-  than once. The `scopes` field of Scheduler Connection is gone (`bench trim-tables` drops its column).
+  marked "Needs reauth" and its host is asked to connect again. Safe to run more than once. The `scopes` field of Scheduler Connection is gone (`bench trim-tables` drops its column).
 - **Breaking for API callers:** `oauth.google_callback` is removed; Google now returns to Frappe's
   `connected_app.callback`, which this app wraps (`oauth.connected_app_callback`, through
   `override_whitelisted_methods`) so a failure still lands on `/scheduler/integrations?oauth=failed`. The wrapper
@@ -145,7 +153,7 @@ run `bench build --app benchpress_scheduler`.
   Availability, Teams and Reports. The dialog keeps the screen behind it, so an event type you are editing stays as
   it is.
 - **Integrations cards are short.** Each card shows its name, status, one line and its buttons, and the cards line
-  up. Keys, Zoho CRM settings and webhooks open in their own dialogs.
+  up. Keys and webhooks open in their own dialogs.
 - **Dark by default.** The app and the booking pages open in the dark theme; Light and System stay in the user menu,
   and a choice already made is kept. An embedded booking page stays light, as it sits on your own website.
 - **Round robin** picks a host by the event type's method, Round Robin or Load Balancing, after any assignment rule
@@ -174,7 +182,7 @@ run `bench build --app benchpress_scheduler`.
   sign-in pages, the sidebar and the Settings dialog. It is part of the product, so the Workspace switch that hid it
   is gone.
 - **Settings › Email.** The outgoing email account is set up in the app, not in Desk. Pick the mail provider (Google
-  Workspace or Gmail, Microsoft 365 or Outlook, Zoho Mail, Amazon SES or another server; each links to its page on app
+  Workspace or Gmail, Microsoft 365 or Outlook, Amazon SES or another server; each links to its page on app
   passwords), enter the address, sender name and password, and **Save and check**: the mail server must accept the
   sign-in or nothing is saved. **Send test email** sends one message at once. Benchpress staff (System Manager) set it
   up; a Scheduler Admin sees the address and what to ask for. The password is never shown again. Every "Add email
@@ -240,10 +248,9 @@ run `bench build --app benchpress_scheduler`.
 
 ### Added since 0.2.1
 
-- **Integrations, Google and Zoho keys (Benchpress staff):** setup links above the key form. Google: turn on the
-  Calendar and Gmail APIs, the OAuth consent screen, and create the OAuth client in Google Cloud. Zoho: the Zoho API
-  Console of the chosen data centre (.com, .in or .eu). Both link to the setup guide (docs/INTEGRATIONS.md). Each
-  opens in a new tab.
+- **Integrations, Google keys (Benchpress staff):** setup links above the key form: turn on the Calendar and Gmail
+  APIs, the OAuth consent screen, and create the OAuth client in Google Cloud. It links to the setup guide
+  (docs/INTEGRATIONS.md). Each opens in a new tab.
 
 ### Fixed since 0.2.1
 
