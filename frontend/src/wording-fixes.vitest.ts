@@ -85,6 +85,30 @@ describe('team owners', () => {
     expect(w.text()).toContain('Only a team manager or an admin can make team event types.')
     w.unmount()
   })
+  it('a new event type owned by Me: picking Collective makes the team the owner and keeps Collective', async () => {
+    const { default: DetailsTab } = await import('@/components/host/eventtype/DetailsTab.vue')
+    const form = reactive(blankForm())
+    const teams = [{ name: 'T1', title: 'Sales', slug: 'sales', can_manage: true }]
+    const w = mount(DetailsTab, { attachTo: document.body, props: { form, errors: {}, isNew: true, teams } })
+    expect(form.owner_kind).toBe('Host')
+    expect(w.text()).toContain('Uses Team: Sales')
+    expect(w.text()).not.toContain('Choose a team as the owner to use this.')
+    form.kind = 'Collective'
+    await w.vm.$nextTick()
+    expect([form.owner_kind, form.team, form.kind]).toEqual(['Team', 'T1', 'Collective'])
+    w.unmount()
+  })
+  it('an existing event type keeps its owner: the team kinds stay off for one owned by a host', async () => {
+    const { default: DetailsTab } = await import('@/components/host/eventtype/DetailsTab.vue')
+    const form = reactive(blankForm())
+    const teams = [{ name: 'T1', title: 'Sales', slug: 'sales', can_manage: true }]
+    const w = mount(DetailsTab, { attachTo: document.body, props: { form, errors: {}, isNew: false, teams } })
+    expect(w.text()).not.toContain('Uses Team: Sales')
+    form.kind = 'Collective'
+    await w.vm.$nextTick()
+    expect(form.owner_kind).toBe('Host')
+    w.unmount()
+  })
 })
 
 describe('reminders', () => {

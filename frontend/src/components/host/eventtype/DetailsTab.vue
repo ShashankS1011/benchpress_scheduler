@@ -64,11 +64,21 @@ const kindHelp: Record<Kind, string> = {
   Collective: __('All team members attend'),
   Group: __('Several invitees share one time'),
 }
+// A new event type owned by Me: picking Round robin or Collective makes the first team the user can own the owner,
+// instead of leaving those kinds switched off until the owner is changed by hand.
+const switchTeam = computed(() => (props.isNew && props.form.owner_kind !== 'Team' ? ownTeams.value[0] : undefined))
+watch(
+  () => props.form.kind,
+  (k) => {
+    if (switchTeam.value && TEAM_KINDS.includes(k)) setOwner('team:' + switchTeam.value.name)
+  },
+)
 const kindLabels: Record<Kind, string> = { 'One-on-one': __('One-on-one'), 'Round robin': __('Round robin'), Collective: __('Collective'), Group: __('Group') }
 const kindOptions = computed(() =>
   KINDS.map((k) => {
     const teamOwned = props.form.owner_kind === 'Team'
-    const blocked = (TEAM_KINDS.includes(k) && !teamOwned) || (!TEAM_KINDS.includes(k) && teamOwned)
+    const switches = TEAM_KINDS.includes(k) && !!switchTeam.value
+    const blocked = (TEAM_KINDS.includes(k) && !teamOwned && !switches) || (!TEAM_KINDS.includes(k) && teamOwned)
     const noTeam = !props.teams.length
     return {
       value: k,
@@ -79,7 +89,9 @@ const kindOptions = computed(() =>
           : noTeam
             ? __('Needs a team. A Scheduler admin in your workspace makes teams.')
             : __('Needs a team')
-        : kindHelp[k],
+        : switches
+          ? __('Uses Team: {0}', [switchTeam.value!.title])
+          : kindHelp[k],
       disabled: blocked,
       disabledReason: blocked && teamOwned
         ? __('Team links use Round robin or Collective. Choose Me as the owner for this.')
