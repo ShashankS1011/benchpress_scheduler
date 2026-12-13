@@ -200,6 +200,31 @@ def fake_outgoing_account(testcase, email="t11.outbox@example.com"):
 	return account
 
 
+def real_outgoing_account(testcase, email="t11.outgoing@example.com"):
+	"""A real default outgoing Email Account, for code that sends through Frappe's own mail (User Invitation sends at
+	once), so the test does not depend on the site having one (CI has none). Removed, with its queued mail, and the
+	site's default put back on cleanup, also after the test commits."""
+	site_default = frappe.db.get_value("Email Account", {"default_outgoing": 1}, "name")
+	account = frappe.get_doc(
+		{"doctype": "Email Account", "email_account_name": "T11 outgoing", "email_id": email, "enable_outgoing": 1,
+		 "default_outgoing": 1, "smtp_server": "localhost", "no_smtp_authentication": 1, "awaiting_password": 0}
+	).insert(ignore_permissions=True)
+	frappe.local.outgoing_email_account = {}
+
+	def restore():
+		frappe.db.rollback()
+		frappe.db.delete("Email Queue", {"email_account": account.name})
+		if frappe.db.exists("Email Account", account.name):
+			frappe.delete_doc("Email Account", account.name, force=True, ignore_permissions=True)
+		if site_default and frappe.db.exists("Email Account", site_default):
+			frappe.db.set_value("Email Account", site_default, "default_outgoing", 1)
+		frappe.local.outgoing_email_account = {}
+		frappe.db.commit()  # nosemgrep
+
+	testcase.addCleanup(restore)
+	return account
+
+
 def park_other_webhooks(testcase):
 	"""Switch off every subscription that is not a test fixture (the demo's), and put them back afterwards."""
 	active = frappe.get_all("Scheduler Webhook", filters={"is_active": 1, "url": ("not like", "%t11-%")}, pluck="name")

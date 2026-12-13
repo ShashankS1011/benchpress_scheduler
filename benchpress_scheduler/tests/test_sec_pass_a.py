@@ -145,6 +145,9 @@ class TestSec09WebsiteUsers(IntegrationTestCase):
 	def test_an_invited_host_is_a_website_user_and_reaches_the_host_app(self):
 		from frappe.core.api.user_invitation import invite_by_email
 
+		from benchpress_scheduler.tests.test_int_jobs import real_outgoing_account
+
+		real_outgoing_account(self)  # Frappe sends the invitation at once
 		invite_by_email(
 			"t50.invited@example.com", ["Scheduler Host"], "/scheduler", "benchpress_scheduler", host_full_name="Demo Invited"
 		)

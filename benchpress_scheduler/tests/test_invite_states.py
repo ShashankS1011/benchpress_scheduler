@@ -24,6 +24,7 @@ from benchpress_scheduler import invites
 from benchpress_scheduler.api import _setup
 from benchpress_scheduler.api import admin as admin_api
 from benchpress_scheduler.tests import rest
+from benchpress_scheduler.tests.test_int_jobs import real_outgoing_account
 
 ADMIN = "t19i.admin@example.com"
 ADMIN2 = "t19i.admin2@example.com"
@@ -102,6 +103,7 @@ class TestInvitations(IntegrationTestCase):
 		]
 		for p in self._patches:
 			p.start()
+		real_outgoing_account(self)
 
 	def tearDown(self):
 		for p in reversed(self._patches):
