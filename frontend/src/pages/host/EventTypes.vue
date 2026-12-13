@@ -205,7 +205,7 @@ async function confirmDelete() {
 <template>
   <PageHeader :title="__('Event types')" :subtitle="__('Meetings people can book with you.')">
     <template #actions>
-      <WatchVideo video="create-event-type" />
+      <WatchVideo :videos="['create-event-type', 'round-robin', 'share-and-embed']" />
       <UiMenu :groups="newMenu" align="end" content-class="w-64" :aria-label="__('New event type')">
         <template #trigger>
           <UiButton variant="primary" icon="lucide-plus" icon-right="lucide-chevron-down" :label="__('New event type')" class="max-sm:w-full" data-testid="new-event-type" />

@@ -522,7 +522,7 @@ const leaveText = computed(() => __('Your changes to {0} are lost.', [form.title
     <div data-testid="editor-head">
       <PageHeader :title="pageTitle" :back="{ label: __('Event types'), to: '/event-types', testid: 'back' }">
         <template #actions>
-          <WatchVideo :video="isTeam ? 'round-robin' : 'create-event-type'" />
+          <WatchVideo :videos="isTeam ? ['round-robin', 'create-event-type', 'share-and-embed'] : ['create-event-type', 'round-robin', 'share-and-embed']" />
           <UiTooltip :text="__('Save first')" :disabled="!isNew">
             <UiButton
               variant="secondary"

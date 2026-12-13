@@ -1,61 +1,125 @@
 WEBVTT
 
 1
-00:00:00.400 --> 00:00:05.267
-In Benchpress Scheduler, an event type is a kind of meeting, with its own booking link.
+00:00:00.400 --> 00:00:05.167
+An event type is a kind of meeting that people can book with you, with its own link.
 
 2
-00:00:05.333 --> 00:00:06.833
-Let's create one.
+00:00:05.233 --> 00:00:07.267
+Let's go through every part of it.
 
 3
-00:00:07.633 --> 00:00:11.233
-Open Event types from the side menu, and press New event type.
+00:00:08.067 --> 00:00:13.400
+Event types lists your meeting types. Mine shows your own; Team shows those of your teams.
 
 4
-00:00:12.300 --> 00:00:16.800
-You can start from a template, or choose Blank and set everything yourself.
+00:00:14.467 --> 00:00:19.033
+Each card shows the name, the length, the kind of meeting, and its booking link.
 
 5
-00:00:17.867 --> 00:00:21.500
-Give it a title. The link name follows the title as you type.
+00:00:20.100 --> 00:00:24.433
+The switch turns booking on or off, and Copy link copies the address to share.
 
 6
-00:00:22.567 --> 00:00:25.100
-Pick a duration, and the kind of meeting.
+00:00:25.500 --> 00:00:30.933
+New event type starts from a ready template, like an intro call or a sales demo, or from Blank.
 
 7
-00:00:25.167 --> 00:00:27.967
-One-on-one means one host meets one invitee.
+00:00:32.000 --> 00:00:33.700
+First: who is this for?
 
 8
-00:00:29.033 --> 00:00:36.300
-Under Availability and limits, choose the weekly hours it follows, how much notice you need, and how far ahead people may book.
+00:00:34.767 --> 00:00:41.133
+Me makes it your own meeting. Choosing a team shares it with the whole team, and all its members become hosts.
 
 9
-00:00:37.367 --> 00:00:42.733
-Under Location, decide where you meet: a video call, Google Meet, a phone call, or in person.
+00:00:42.200 --> 00:00:45.367
+Give it a title, the way your invitees should read it.
 
 10
-00:00:43.800 --> 00:00:49.200
-Questions lets you ask for anything you need before the meeting. Name and email are always asked.
+00:00:46.433 --> 00:00:50.567
+The link name follows the title. It's the end of your booking address.
 
 11
-00:00:50.267 --> 00:00:52.600
-When it looks right, press Create.
+00:00:51.633 --> 00:00:53.933
+Pick how long the meeting lasts.
 
 12
-00:00:53.667 --> 00:00:55.767
-Your event type is live.
+00:00:55.000 --> 00:00:56.700
+Then the kind of meeting.
 
 13
-00:00:55.833 --> 00:00:59.533
-Copy its link, or embed the booking page on your own website.
+00:00:56.767 --> 00:01:02.067
+One-on-one: one host, one invitee. Group: several invitees share one time, like a webinar.
 
 14
-00:01:00.600 --> 00:01:03.167
-It now sits in your list, ready to share.
+00:01:02.133 --> 00:01:08.367
+Round robin gives each booking to the next free person on a team. Collective books the whole team together.
 
 15
-00:01:04.233 --> 00:01:07.933
-That's all it takes. Next, see how a team shares its bookings.
+00:01:09.433 --> 00:01:12.500
+A short description tells invitees what to expect.
+
+16
+00:01:13.567 --> 00:01:17.000
+A colour marks this event type in your lists and calendar.
+
+17
+00:01:18.067 --> 00:01:22.900
+Needs my confirmation lets you accept or decline each request before it's booked.
+
+18
+00:01:23.967 --> 00:01:29.267
+Hide from my booking page keeps it off your public page; only people with the link can book.
+
+19
+00:01:30.333 --> 00:01:36.533
+Availability and limits decides when it can be booked. First, the schedule: which weekly hours it follows.
+
+20
+00:01:37.600 --> 00:01:44.167
+You can keep several schedules, for example normal working hours and weekend support, and pick one per event type.
+
+21
+00:01:45.233 --> 00:01:48.067
+Minimum notice stops last-minute bookings.
+
+22
+00:01:49.133 --> 00:01:52.500
+The booking window sets how far ahead people may book.
+
+23
+00:01:53.567 --> 00:01:56.700
+Buffers keep free time before or after each meeting.
+
+24
+00:01:57.767 --> 00:02:01.900
+And daily or weekly limits cap how many meetings of this kind you take.
+
+25
+00:02:02.967 --> 00:02:09.100
+Location is where you meet: a video call with no setup, Google Meet, in person, a phone call, or your own link.
+
+26
+00:02:10.167 --> 00:02:13.700
+Questions: name and email are always asked. Add your own.
+
+27
+00:02:14.767 --> 00:02:17.800
+Type the question as your invitee should read it.
+
+28
+00:02:18.867 --> 00:02:23.567
+Choose its type, from short text to a list of choices, and whether it's required.
+
+29
+00:02:24.633 --> 00:02:27.167
+When everything looks right, press Create.
+
+30
+00:02:28.233 --> 00:02:32.433
+It's live. Copy the link, or see the Share tab to put it on your website.
+
+31
+00:02:33.500 --> 00:02:38.100
+For a team, the Team tab chooses the hosts. See the round robin video for that.

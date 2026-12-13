@@ -35,9 +35,11 @@ const appGroup = computed<UiMenuGroup[]>(() => {
   if (items.length < 2) return []
   return [{ label: __('Apps'), items }]
 })
+// The same icon the installed app gets (public/manifest.json), so the row shows what will land on the desktop.
+const INSTALL_ICON = '/assets/benchpress_scheduler/images/benchpress-scheduler-192.png'
 const installGroup = computed<UiMenuGroup[]>(() =>
   pwa.canInstall && !pwa.standalone
-    ? [{ items: [{ key: 'install', testid: 'install-app', label: __('Install app'), icon: 'lucide-download', onSelect: () => promptInstall() }] }]
+    ? [{ items: [{ key: 'install', testid: 'install-app', label: __('Install app'), image: INSTALL_ICON, icon: 'lucide-download', onSelect: () => promptInstall() }] }]
     : [],
 )
 

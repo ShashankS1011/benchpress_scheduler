@@ -12,6 +12,7 @@ import { settingsTo } from '@/lib/settingsLink'
 import { computed, onMounted, ref } from 'vue'
 import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
+import WatchVideo from '@/components/common/WatchVideo.vue'
 import DateOverrides, { type DateOverride } from '@/components/host/DateOverrides.vue'
 import WeeklyHours, { type HourRange } from '@/components/host/WeeklyHours.vue'
 import { UiAlertDialog, UiButton, UiCombobox, UiDataState, UiInput, UiPanel, UiSelect, UiSkeleton, UiSwitch, UiVisuallyHidden, stateOf } from '@/components/ui'
@@ -246,7 +247,9 @@ async function remove() {
 
 <template>
   <div data-testid="page-availability">
-    <PageHeader :title="__('Availability')" :subtitle="__('When people can book you')" />
+    <PageHeader :title="__('Availability')" :subtitle="__('When people can book you')">
+      <template #actions><WatchVideo video="availability" /></template>
+    </PageHeader>
 
     <UiDataState
       :state="state"

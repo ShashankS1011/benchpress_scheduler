@@ -18,6 +18,7 @@
 // `settings-pane-foot` under the pane holds a section's pinned action bar (Teleport target; Assignment rules' rule page,
 // Option C), so the bar stays outside the scrolling area.
 import ProductCredit from '@/components/common/ProductCredit.vue'
+import WatchVideo from '@/components/common/WatchVideo.vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { __ } from '@/i18n'
@@ -140,6 +141,7 @@ const ITEM =
             </ul>
           </div>
         </div>
+        <div class="hidden px-3 pt-4 md:block"><WatchVideo video="settings" size="sm" /></div>
         <p class="hidden px-4 pb-4 pt-6 text-xs text-ink-2 md:block"><ProductCredit /></p>
       </nav>
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">

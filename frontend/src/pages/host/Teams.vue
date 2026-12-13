@@ -94,7 +94,7 @@ async function create() {
 <template>
   <PageHeader :title="__('Teams')" :subtitle="__('Team members and how bookings are shared')">
     <template #actions>
-      <WatchVideo video="create-team" />
+      <WatchVideo :videos="['teams', 'create-team', 'round-robin']" />
       <UiButton v-if="admin" variant="primary" icon="lucide-plus" :label="__('New team')" data-testid="team-new" @click="openCreate" />
     </template>
   </PageHeader>
