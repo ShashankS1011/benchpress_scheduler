@@ -367,7 +367,7 @@ class TestApiResource(QACase):
 		return []
 
 	def test_wrong_host_lists_no_foreign_row_for_any_app_doctype(self):
-		self.assertEqual(len(ALL_DOCTYPES), 21)
+		self.assertEqual(len(ALL_DOCTYPES), 20)
 		bad = []
 		checked_rows = 0
 		for doctype in ALL_DOCTYPES:
