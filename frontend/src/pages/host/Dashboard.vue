@@ -11,7 +11,6 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } fr
 import { useRoute } from 'vue-router'
 import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
-import WatchVideo from '@/components/common/WatchVideo.vue'
 import { UiButton, UiDataState, UiLink, failureState } from '@/components/ui'
 import type { UiDataStatus } from '@/components/ui'
 import OnboardingChecklist from '@/components/host/OnboardingChecklist.vue'
@@ -29,6 +28,8 @@ import { loadSetup, setup } from '@/stores/setup'
 // Loaded only when needed, to keep the dashboard closure inside its budget (plan 40 T-14, 115 kB gzip): the setup
 // block (admins only), the decline dialog (opened on a request) and the copy fallback field (a blocked clipboard).
 const WorkspaceSetup = defineAsyncComponent(() => import('@/components/host/WorkspaceSetup.vue'))
+// Loaded after the page: its menu and dialog stay out of the dashboard's first load (check:bundle budget).
+const WatchVideo = defineAsyncComponent(() => import('@/components/common/WatchVideo.vue'))
 const UiAlertDialog = defineAsyncComponent(() => import('@/components/ui/UiAlertDialog.vue'))
 const UiTextarea = defineAsyncComponent(() => import('@/components/ui/UiTextarea.vue'))
 const UiInput = defineAsyncComponent(() => import('@/components/ui/UiInput.vue'))
