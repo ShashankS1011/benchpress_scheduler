@@ -467,3 +467,20 @@ export function previewPath(url: string): string {
 /** Teams the user may make event types for (host.list_teams `can_manage`: a team manager or an admin). A plain member
  * is refused by the server at Create, so those teams are not offered. */
 export const ownableTeams = <T extends { can_manage?: boolean }>(teams: T[]): T[] => teams.filter((t) => t.can_manage !== false)
+
+/**
+ * The hosts a new team event type starts with: every active member of the owner team, in the team's order, rotating
+ * (all included for Collective), so a manager does not add again the people the admin put in the team. Returns null
+ * when the current hosts already belong to this team (the manager's own choice is kept) or the team has no members.
+ */
+export function teamHostsFor(
+  current: EventHostRow[],
+  members: { name: string; display_name: string; photo?: string }[],
+  kind: Kind,
+): EventHostRow[] | null {
+  if (!members.length) return null
+  const names = new Set(members.map((m) => m.name))
+  if (current.length && current.every((h) => names.has(h.host))) return null
+  const role: EventHostRow['role'] = kind === 'Collective' ? 'Fixed' : 'Rotating'
+  return members.map((m) => ({ host: m.name, display_name: m.display_name, role, ...(m.photo ? { photo: m.photo } : {}) }))
+}

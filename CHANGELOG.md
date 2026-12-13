@@ -138,6 +138,7 @@ run `bench build --app benchpress_scheduler`.
 
 ### Changed
 
+- **A new team event type starts with the whole team.** Choosing a team as the owner (or picking Round robin or Collective) fills the hosts with every active member of the team, in the team's order: rotating for Round robin, all included for Collective, Round robin as the method. The manager no longer adds again the people the admin put in the team; the Team tab is for exceptions (remove someone, make someone always included, reorder, or switch to Load balancing). Hosts already chosen for that team are kept; existing event types are not changed.
 - **New look.** One calm design for the host app and the booking pages: warm neutrals, one accent colour used only
   where it means something (the main action, the chosen day and time), a self-hosted typeface, tabular figures for
   times and counts, and light and dark modes. Your brand colour still drives the accent; where it would be hard to

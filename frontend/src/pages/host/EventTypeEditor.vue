@@ -45,6 +45,7 @@ import {
   type EventTypeForm,
   type FieldErrors,
   type TabKey,
+  teamHostsFor,
 } from '@/components/host/eventtype/model'
 import { findTemplate } from '@/lib/templates'
 import { __ } from '@/i18n'
@@ -154,10 +155,25 @@ async function loadTeamHosts() {
       order_by: 'display_name asc',
       limit_page_length: members.length,
     })
-    pickable.value = Array.isArray(hosts) ? hosts : []
+    // In the team's own order (the admin's order on the team), not by name.
+    const rows: PickerHost[] = Array.isArray(hosts) ? hosts : []
+    pickable.value = [...rows].sort((a, b) => members.indexOf(a.name) - members.indexOf(b.name))
+    prefillTeamHosts()
   } catch {
     pickable.value = []
   }
+}
+
+/**
+ * A new team event type starts with every active member of the team as a host, so the manager does not add again the
+ * people the admin already put in the team: rotating hosts (all included for Collective), Round robin as the method.
+ * The Team tab is then only for exceptions. Hosts the manager already chose for this team are kept; hosts of another
+ * team (after a change of owner) are replaced, since only the owner team's members can be hosts.
+ */
+function prefillTeamHosts() {
+  if (!isNew.value) return
+  const rows = teamHostsFor(form.hosts, pickable.value, form.kind)
+  if (rows) form.hosts.splice(0, form.hosts.length, ...rows)
 }
 
 async function loadRule() {
