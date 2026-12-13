@@ -102,8 +102,14 @@ const okText = ref('')
 const pw = ref<InstanceType<typeof PasswordField> | null>(null)
 const done = ref<InstanceType<typeof AuthDone> | null>(null)
 
+// Frappe finds a user by name, and the Administrator's name is not an email: let that one name through.
+const isAdministrator = (v: unknown) => String(v ?? '').trim().toLowerCase() === 'administrator'
 const checkLoginId = (v: unknown) =>
-  emailOnly ? checkEmail(v, __('Enter your email.')) : String(v ?? '').trim() ? undefined : __('Enter your email.')
+  emailOnly && !isAdministrator(v)
+    ? checkEmail(v, __('Enter your email.'))
+    : String(v ?? '').trim()
+      ? undefined
+      : __('Enter your email.')
 const checkName = (v: unknown) => (String(v ?? '').trim() ? undefined : __('Enter your full name.'))
 const checkWorkEmail = (v: unknown) => checkEmail(v, __('Enter your work email.'))
 const checkPlainEmail = (v: unknown) => checkEmail(v, __('Enter your email.'))
