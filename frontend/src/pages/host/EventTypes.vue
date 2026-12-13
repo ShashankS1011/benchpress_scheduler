@@ -10,18 +10,26 @@
 // the kept toast says what it means for the link (section 10, row 21). Duplicate keeps its toast (row 22).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { UiAlertDialog, UiButton, UiDataState, UiMenu, UiTabs, type UiDataStatus, type UiMenuGroup } from '@/components/ui'
 import EventTypeCard, { type EventTypeRowData } from '@/components/host/eventtype/EventTypeCard.vue'
 import { previewPath } from '@/components/host/eventtype/model'
 import { eventTemplates } from '@/lib/templates'
 import { __, plural } from '@/i18n'
-import { api } from '@/api'
+import { api, getDocumentCopy } from '@/api'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/lib/toast'
 import { session } from '@/stores/session'
 import { connection } from '@/stores/ui'
 
+const EVENT_TYPE = 'Scheduler Event Type'
+// The copy keeps everything but its name, its link and whether it is on; the server makes a free link from the title.
+const NOT_COPIED = ['name', 'route_key', 'rr_last_host', 'owner', 'creation', 'modified', 'modified_by', 'docstatus', 'idx']
+
+const setValue = createResource({ url: 'frappe.client.set_value' })
+const insertDoc = createResource<{ name: string; title: string }>({ url: 'frappe.client.insert' })
+const deleteDoc = createResource({ url: 'frappe.client.delete' })
 const router = useRouter()
 const rows = ref<EventTypeRowData[]>([])
 const loaded = ref(false)
@@ -131,9 +139,8 @@ async function toggle(r: EventTypeRowData, on: boolean) {
   r.is_active = on ? 1 : 0
   busy.value = r.name
   try {
-    const res = await api.post<{ upcoming?: number }>('host.set_event_type_active', { name: r.name, active: on })
-    if (typeof res?.upcoming === 'number') r.upcoming = res.upcoming
-    const kept = !on && res?.upcoming ? ' ' + upcomingLine(res.upcoming) : ''
+    await setValue.submit({ doctype: EVENT_TYPE, name: r.name, fieldname: 'is_active', value: on ? 1 : 0 })
+    const kept = !on && r.upcoming ? ' ' + upcomingLine(r.upcoming) : ''
     toast.success(on ? __('{0} is on.', [r.title]) : __('{0} is off. Its link shows "Page not found".', [r.title]) + kept)
   } catch (e) {
     r.is_active = before
@@ -145,7 +152,10 @@ async function toggle(r: EventTypeRowData, on: boolean) {
 async function duplicate(r: EventTypeRowData) {
   busy.value = r.name
   try {
-    const copy = await api.post<{ name: string; title: string }>('host.duplicate_event_type', { name: r.name })
+    const source = await getDocumentCopy<Record<string, any>>(EVENT_TYPE, r.name)
+    const doc: Record<string, any> = { ...source, doctype: EVENT_TYPE, title: `${String(source.title || r.title).slice(0, 130)} (copy)`, slug: '', is_active: 0, is_demo: 0 }
+    for (const key of NOT_COPIED) delete doc[key]
+    const copy = await insertDoc.submit({ doc })
     toast.success(__('{0} is created. It is off until you switch it on.', [copy?.title || r.title]))
     await load()
   } catch (e) {
@@ -180,7 +190,7 @@ async function confirmDelete() {
   deleteBusy.value = true
   deleteError.value = ''
   try {
-    await api.post('host.delete_event_type', { name: r.name })
+    await deleteDoc.submit({ doctype: EVENT_TYPE, name: r.name })
     deleteOpen.value = false
     await load()
   } catch (e) {

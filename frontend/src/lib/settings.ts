@@ -4,7 +4,7 @@
 // (/settings, /integrations, /integrations/log, /people, /assignment-rules, /branding, /workspace) redirect here
 // (router.host.ts).
 // Labels are source texts; the dialog translates them. `admin` sections are for workspace admins only.
-export type SettingsKey = 'profile' | 'workspace' | 'branding' | 'email' | 'people' | 'assignment-rules' | 'integrations' | 'activity-log' | 'system'
+export type SettingsKey = 'profile' | 'workspace' | 'branding' | 'email' | 'people' | 'assignment-rules' | 'integrations' | 'activity-log' | 'system' | 'sign-in' | 'oauth-apps'
 
 export interface SettingsSection {
   key: SettingsKey
@@ -54,7 +54,12 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     label: 'Benchpress staff',
     admin: true,
     staff: true,
-    sections: [{ key: 'system', label: 'System', icon: 'lucide-shield-check', admin: true, staff: true, path: '/system' }],
+    sections: [
+      { key: 'system', label: 'System', icon: 'lucide-shield-check', admin: true, staff: true, path: '/system' },
+      // Sign-in settings, design Option C (docs/login-override/design/design.md §5; owner, 12 Dec 2026)
+      { key: 'sign-in', label: 'Sign-in', icon: 'lucide-log-in', admin: true, staff: true, path: '/sign-in-settings' },
+      { key: 'oauth-apps', label: 'Sign-in for other apps', icon: 'lucide-app-window', admin: true, staff: true, path: '/oauth-apps' },
+    ],
   },
 ]
 

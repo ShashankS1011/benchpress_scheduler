@@ -25,7 +25,6 @@ WHOLE_NUMBERS = (
 	("default_min_notice_minutes", 0, 525600, "Default minimum notice", 60),
 	("default_window_days", 1, 730, "Default booking window", 30),
 	("pending_expiry_hours", 1, 720, "Request expiry", 48),
-	("log_retention_days", 1, 90, "Activity log retention", 7),
 )
 
 
@@ -40,15 +39,6 @@ class SchedulerSettings(Document):
 	def validate(self):
 		errors = self.collect_field_errors()
 		errors.raise_if_any(SettingsError, title=_("Check the settings"))
-
-	def on_update(self):
-		frappe.cache.delete_value("benchpress_scheduler:settings")
-		if self.has_value_changed("log_retention_days"):
-			# Frappe's Log Settings clean-up reads its own row; only a change made here is copied, so a value set in
-			# Desk Log Settings survives saving other Workspace fields
-			from benchpress_scheduler.benchpress_scheduler.doctype.scheduler_job.scheduler_job import set_log_retention
-
-			set_log_retention(self.log_retention_days)
 
 	def get_field_errors(self) -> dict:
 		"""Clean the values in place and return {fieldname: message} for every value that is wrong."""

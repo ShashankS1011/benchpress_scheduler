@@ -251,11 +251,12 @@ export function fromServer(rec: Record<string, any> | null | undefined): EventTy
   }
 }
 
-/** True when save_event_type gets the link address: always for a saved event type, and for a new one only when the
+/** True when the save sends the link address: always for a saved event type, and for a new one only when the
  * host edited the link field (30 G9). Otherwise the server derives a free one from the title. */
 export const sendsSlug = (f: EventTypeForm): boolean => !!f.name || !f.slug_auto
 
-/** What save_event_type receives (plan §2.3 names; checkboxes as 0/1; nothing display-only). */
+/** The event type's fields as the DocType names them (plan §2.3; checkboxes as 0/1; nothing display-only). The editor
+ * inserts them with the owner, or sends them `withoutOwner` to change a saved one. */
 export function toPayload(f: EventTypeForm): Record<string, any> {
   const team = f.owner_kind === 'Team'
   const out: Record<string, any> = {
@@ -429,12 +430,25 @@ export function fieldTestid(field: string): string {
 
 /** Map a server INVALID error ({message, data.fields: [name]}) onto fields: every named field shows the message. */
 export function serverFieldErrors(error: any): FieldErrors {
-  let fields: string[] = Array.isArray(error?.data?.fields) ? error.data.fields : []
+  const named = error?.data?.fields
   const msg = (Array.isArray(error?.messages) && error.messages[0]) || error?.message || __('Check this field.')
-  // The doctype's plain validation error ("You already have an event type with this slug.") names no field.
+  // The controller names each wrong field with its own message ({field: message}).
+  if (named && typeof named === 'object' && !Array.isArray(named)) {
+    return Object.fromEntries(Object.entries(named as Record<string, unknown>).map(([k, m]) => [k, String(m || msg)]))
+  }
+  let fields: string[] = Array.isArray(named) ? named : []
+  // A plain validation error ("You already have an event type with this slug.") names no field.
   if (!fields.length && /\bslug\b/i.test(String(msg))) fields = ['slug']
   const out: FieldErrors = {}
   for (const f of fields) out[f] = String(msg)
+  return out
+}
+
+/** The fields an existing event type may change: who owns it is set once, at Create (permission level 1). */
+export const OWNER_FIELDS = ['name', 'owner_kind', 'host', 'team'] as const
+export function withoutOwner(payload: Record<string, any>): Record<string, any> {
+  const out = { ...payload }
+  for (const key of OWNER_FIELDS) delete out[key]
   return out
 }
 

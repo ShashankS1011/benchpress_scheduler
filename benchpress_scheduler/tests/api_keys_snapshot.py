@@ -86,7 +86,7 @@ def _args_for(module: str, name: str, sample: dict, real: dict) -> tuple[dict, b
 		args["name"], swapped = real["event_type"], True
 	elif module == "host" and name in ("get_booking", "get_reschedule_slots") and real.get("uid"):
 		args["uid"], swapped = real["uid"], True
-	elif module == "host" and name in ("get_team", "get_team_counts") and real.get("team"):
+	elif module == "host" and name == "get_team_counts" and real.get("team"):
 		args["name"], swapped = real["team"], True
 	elif module == "public" and name in ("get_public_page", "get_slots") and real.get("event_ref"):
 		args["event_ref"], swapped = real["event_ref"], True

@@ -14,6 +14,8 @@ export interface Branding {
 }
 
 export interface HostProfile {
+  /** The Scheduler Host name. */
+  name?: string
   slug: string
   display_name: string
   timezone: string

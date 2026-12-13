@@ -6,8 +6,9 @@ Frappe then demands the header)."""
 
 import frappe
 
+from benchpress_scheduler.branding import get_public_branding
 from benchpress_scheduler.security.headers import page_nonce
-from benchpress_scheduler.www.scheduler import _single, get_branding, site_lang
+from benchpress_scheduler.www.scheduler import _single, site_lang
 
 no_cache = 1
 
@@ -22,7 +23,7 @@ def get_context(context):
 	embed = 1 if (frappe.form_dict.get("embed") or "") in ("1", "true") else 0
 	sched_boot = {
 		"kind": "guest",
-		"branding": get_branding(),
+		"branding": get_public_branding(),
 		"privacy_url": _privacy_url(settings.get("privacy_policy_url")),
 		"consent_text": (settings.get("consent_text") or "")[:500],
 		"show_powered_by": bool(_flag(settings.get("show_powered_by"))),

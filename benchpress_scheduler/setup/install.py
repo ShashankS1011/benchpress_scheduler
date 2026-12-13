@@ -2,11 +2,13 @@
 and again on every migrate. Roles and defaults are created in code, never as fixtures."""
 
 import frappe
+from frappe.utils import create_batch
 
 from benchpress_scheduler.api._common import ADMIN_ROLE, HOST_ROLE
 from benchpress_scheduler.notify.brand import DEFAULT_ACCENT, DEFAULT_PRIMARY
 
 ROLES = (HOST_ROLE, ADMIN_ROLE)
+USER_BATCH = 500
 
 
 def after_install():
@@ -52,17 +54,31 @@ def ensure_roles():
 
 def refresh_user_types() -> int:
 	"""Move System Users whose roles give no Desk access (hosts, Scheduler Admins) to Website User. Returns how many."""
-	names = frappe.get_all("Has Role", filters={"parenttype": "User", "role": ("in", ROLES)}, pluck="parent", distinct=True)
+	holders = frappe.get_all("Has Role", filters={"parenttype": "User", "role": ("in", ROLES)}, pluck="parent", distinct=True)
+	desk_roles = frappe.get_all("Role", filters={"desk_access": 1}, pluck="name")
 	moved = 0
-	for name in names:
-		if name in ("Administrator", "Guest") or frappe.db.get_value("User", name, "user_type") != "System User":
-			continue
-		user = frappe.get_doc("User", name)
-		if user.has_desk_access():
-			continue
-		frappe.db.set_value("User", name, "user_type", "Website User", update_modified=False)
-		frappe.clear_cache(user=name)
-		moved += 1
+	for batch in create_batch(holders, USER_BATCH):
+		system_users = frappe.get_all(
+			"User",
+			filters=[["name", "in", batch], ["name", "not in", ("Administrator", "Guest")], ["user_type", "=", "System User"]],
+			pluck="name",
+		)
+		has_desk = set(
+			frappe.get_all(
+				"Has Role",
+				filters={"parenttype": "User", "parent": ("in", system_users), "role": ("in", desk_roles)},
+				pluck="parent",
+				distinct=True,
+			)
+			if system_users and desk_roles
+			else ()
+		)
+		for name in system_users:
+			if name in has_desk:
+				continue
+			frappe.db.set_value("User", name, "user_type", "Website User", update_modified=False)
+			frappe.clear_cache(user=name)
+			moved += 1
 	return moved
 
 
@@ -89,7 +105,6 @@ SETTINGS_DEFAULTS = {
 	"pending_expiry_hours": 48,
 	"jitsi_base_url": "https://meet.jit.si",
 	"show_powered_by": 1,
-	"log_retention_days": 7,
 }
 
 # Plan §2.2 and docs/45-design-notes.md §8. The colours come from design/brand-defaults.json (plan 40 D-18).
@@ -203,9 +218,7 @@ def move_untouched_default_accent() -> bool:
 	frappe.db.set_single_value(
 		"Scheduler Branding", {"primary_color": DEFAULT_PRIMARY, "accent_color": DEFAULT_ACCENT}
 	)
-	from benchpress_scheduler.branding import clear_cache
-
-	clear_cache()
+	frappe.clear_document_cache("Scheduler Branding", "Scheduler Branding")
 	return True
 
 

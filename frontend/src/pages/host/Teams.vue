@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // Teams (ux spec 44 section 6.6, plan S-08, T-34): the teams the user may read, as one list in one panel (not a card
 // grid). Each row: the team name (a link to the team), its slug, "{0} members", and the badges "Manager" (the viewer
-// manages it) and "Off". An admin gets "New team" (a UiDialog with UiForm on the existing host.save_team with no
-// name; the slug is made from the name), which then opens the new team; a host never sees it. The six states go
+// manages it) and "Off". An admin gets "New team" (a UiDialog with UiForm; frappe.client.insert of a Scheduler Team,
+// the slug made from the name), which then opens the new team; a host never sees it. The six states go
 // through UiDataState: a host in no team sees "You are not in a team yet" (the server answers an empty list), an
 // admin with no team sees "No teams yet" with "New team"; a 403 is the standard permission-denied state.
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { UiBadge, UiButton, UiDataState, UiDialog, UiForm, UiInput, UiLink, UiPanel, UiSkeleton, UiTextarea, UiVisuallyHidden, stateOf } from '@/components/ui'
 import { api } from '@/api'
@@ -15,6 +16,7 @@ import { errorMessage } from '@/lib/errors'
 import { isAdmin } from '@/stores/session'
 
 interface TeamRow { name: string; title: string; slug: string; member_count: number; is_active?: number; can_manage?: boolean }
+const insertTeam = createResource<{ name: string }>({ url: 'frappe.client.insert' })
 const router = useRouter()
 const admin = isAdmin()
 const rows = ref<TeamRow[] | null>(null)
@@ -73,11 +75,11 @@ async function create() {
   createError.value = null
   createFailed.value = ''
   try {
-    const t = await api.post<{ name: string }>('host.save_team', {
-      team: { title: draft.value.title.trim(), slug: slugFor(draft.value.title.trim()), description: draft.value.description.trim() },
+    const t = await insertTeam.submit({
+      doc: { doctype: 'Scheduler Team', title: draft.value.title.trim(), slug: slugFor(draft.value.title.trim()), description: draft.value.description.trim() },
     })
     creating.value = false
-    await router.push('/teams/' + encodeURIComponent(t.name))
+    await router.push('/teams/' + encodeURIComponent(t?.name || ''))
   } catch (e: any) {
     const fields = e?.data?.fields
     if (fields && typeof fields === 'object' && Object.keys(fields).length) createError.value = e

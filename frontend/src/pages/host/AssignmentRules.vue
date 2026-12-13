@@ -12,9 +12,9 @@
 // readers, with the team's name as the caption). Rule names are ink, not accent (review 15: with ten rules the
 // switches are accent enough); they are links, underlined on hover. Under 1150 px the who line moves under the rule (three columns); under 640 px a row is four short lines. Inside a group rules keep the
 // order the engine checks them (priority high to low, then title A to Z, as admin.list_assignment_rules answers).
-// A host never sees this screen: the router sends them to /forbidden (lib/settings.ts admin section), and every
-// admin.*assignment_rule* method answers 403 to anyone who is not a workspace admin (the forbidden state below covers
-// a role taken away while the screen is open).
+// A host never sees this screen: the router sends them to /forbidden (lib/settings.ts admin section); the list methods
+// (admin.*assignment_rule*) and the rule record (frappe.client: switch, delete) answer 403 to anyone who is not a
+// workspace admin (the forbidden state below covers a role taken away while the screen is open).
 // States through UiDataState: loading (nothing for a second, then three row outlines), empty (with or without round
 // robin event types), error with Try again, forbidden, offline (never loaded), ready; plus the orphan note (rules but
 // no round robin event type left) and the offline note (list shown, every change disabled).
@@ -27,6 +27,7 @@ import { UiAlertDialog, UiBadge, UiButton, UiDataState, UiSwitch, UiTable, failu
 import RuleEditor from '@/components/host/assignment/RuleEditor.vue'
 import { groupRules, type RuleOptions, type RuleRow } from '@/components/host/assignment/model'
 import { methodLabel, scopeParts, whoText } from '@/components/host/assignment/summary'
+import { createResource } from 'frappe-ui'
 import { api } from '@/api'
 import { __ } from '@/i18n'
 import { errorMessage } from '@/lib/errors'
@@ -34,6 +35,9 @@ import { connection } from '@/stores/ui'
 
 const route = useRoute()
 const router = useRouter()
+const RULE = 'Scheduler Assignment Rule'
+const changeRule = createResource({ url: 'frappe.client.set_value' })
+const deleteRule = createResource({ url: 'frappe.client.delete' })
 
 const rules = ref<RuleRow[]>([])
 const options = ref<RuleOptions | null>(null)
@@ -192,7 +196,7 @@ watch(ruleParam, (now, before) => {
   }
   if (before) restoreFocus()
 }, { immediate: true })
-function onSaved(row: RuleRow) {
+function onSaved(row: { name: string }) {
   focusTarget = row?.name || ''
   load()
 }
@@ -215,8 +219,8 @@ async function setEnabled(r: RuleRow, on: boolean) {
   busy.value = { ...busy.value, [r.name]: true }
   rowError.value = { ...rowError.value, [r.name]: '' }
   try {
-    const row = await api.post<RuleRow>('admin.set_assignment_rule_enabled', { name: r.name, enabled: on })
-    if (row && row.name === r.name) Object.assign(r, row)
+    // switching off always saves; switching on is refused with the fields of a rule that no longer passes its checks
+    await changeRule.submit({ doctype: RULE, name: r.name, fieldname: 'disabled', value: on ? 0 : 1 })
   } catch (e) {
     r.enabled = before
     const status = Number((e as { status?: unknown } | null)?.status)
@@ -249,7 +253,7 @@ async function confirmDelete() {
   deleteBusy.value = true
   deleteError.value = ''
   try {
-    await api.post('admin.delete_assignment_rule', { name: r.name })
+    await deleteRule.submit({ doctype: RULE, name: r.name })
     // The next rule in reading order (groups, then rows), else the one before.
     const order = groups.value.flatMap((g) => g.rules.map((x) => x.name))
     const i = order.indexOf(r.name)

@@ -27,6 +27,7 @@ from urllib.parse import quote
 import frappe
 
 from benchpress_scheduler.engine import booking as engine
+from benchpress_scheduler.engine.validation import get_json_field
 from benchpress_scheduler.integrations import locks, state, zoho_dc, zoho_oauth
 from benchpress_scheduler.integrations.base import ProviderError
 
@@ -149,13 +150,8 @@ def _description(booking) -> str:
 	lines = [f"Booked through Benchpress Scheduler by {_clean(booking.invitee_name, 100)} ({_clean(booking.invitee_email, 200)})."]
 	if booking.get("join_url"):
 		lines.append(f"Join: {booking.join_url}")
-	try:
-		answers = json.loads(booking.get("answers") or "{}")
-	except (TypeError, ValueError):
-		answers = {}
-	if isinstance(answers, dict):
-		for key, value in list(answers.items())[:20]:
-			lines.append(f"{_clean(key, 60)}: {_clean(value, 300)}")
+	for key, value in list(get_json_field(booking.get("answers")).items())[:20]:
+		lines.append(f"{_clean(key, 60)}: {_clean(value, 300)}")
 	return "\n".join(lines)[:4000]
 
 

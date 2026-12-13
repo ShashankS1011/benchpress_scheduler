@@ -27,23 +27,9 @@ SPEC = [
 	("public", "cancel_booking", ("POST",), "guest", "token: str, reason: str = ''", {"token": TOKEN, "reason": "Demo: plans changed"}),
 	# --- api/host.py (plan §3.3)
 	("host", "get_dashboard", ("GET",), "HA", "", {}),
-	("host", "get_profile", ("GET",), "HA", "", {}),
-	("host", "save_profile", ("POST",), "HA", "profile: dict", {"profile": {"display_name": "Demo Host One", "bio": "Demo host."}}),
-	# --- api/account.py (owner, 12 Dec 2026): the signed-in person's own account (name, photo, time zone)
-	("account", "get_account", ("GET",), "HA", "", {}),
-	# an empty first name: the role check passes and the save is refused, so no real account (Administrator) is renamed
-	("account", "save_account", ("POST",), "HA", "account: dict", {"account": {"first_name": ""}}),
-	("host", "list_schedules", ("GET",), "HA", "", {}),
-	("host", "save_schedule", ("POST",), "HA", "schedule: dict", {"schedule": {"title": "Working hours", "timezone": "Asia/Kolkata"}}),
-	("host", "delete_schedule", ("POST",), "HA", "name: str", {"name": "SCH-DEMO-0001"}),
 	("host", "list_event_types", ("GET",), "HA", "scope: str = 'mine'", {}),
 	("host", "get_event_type", ("GET",), "HA", "name: str", {"name": "ET-DEMO-0001"}),
 	("host", "get_event_defaults", ("GET",), "HA", "", {}),
-	("host", "save_event_type", ("POST",), "HA", "event_type: dict", {"event_type": {"title": "Intro call (30 min)", "duration_minutes": 30}}),
-	("host", "duplicate_event_type", ("POST",), "HA", "name: str", {"name": "ET-DEMO-0001"}),
-	("host", "set_event_type_active", ("POST",), "HA", "name: str, active: bool", {"name": "ET-DEMO-0001", "active": False}),
-	("host", "delete_event_type", ("POST",), "HA", "name: str", {"name": "ET-DEMO-0001"}),
-	("host", "list_hosts_for_picker", ("GET",), "HA", "", {}),
 	(
 		"host", "list_bookings", ("GET",), "HA",
 		"tab: str, event_type: str = '', host: str = '', date_from: str = '', date_to: str = '', search: str = '', page: int = 1, page_size: int = 20",
@@ -56,30 +42,19 @@ SPEC = [
 	("host", "decline_booking", ("POST",), "HA", "uid: str, reason: str = ''", {"uid": UID, "reason": "Demo: not a fit"}),
 	("host", "get_reschedule_slots", ("GET",), "HA", "uid: str, month: str", {"uid": UID, "month": "2026-12"}),
 	("host", "list_teams", ("GET",), "HA", "", {}),
-	("host", "get_team", ("GET",), "HA", "name: str", {"name": "TEAM-DEMO-0001"}),
-	("host", "save_team", ("POST",), "HA", "team: dict", {"team": {"title": "Demo Sales"}}),
 	("host", "get_team_counts", ("GET",), "HA", "name: str, days: int = 30", {"name": "TEAM-DEMO-0001"}),
 	# T-06 (UI redesign, plan 40 §3.1): admin-first setup state
 	("host", "get_setup_state", ("GET",), "HA", "", {}),
 	# --- api/admin.py (plan §3.4)
-	("admin", "get_settings", ("GET",), "A", "", {}),
-	("admin", "save_settings", ("POST",), "A", "settings: dict", {"settings": {"week_start": "Monday"}}),
-	("admin", "get_branding", ("GET",), "A", "", {}),
-	("admin", "save_branding", ("POST",), "A", "branding: dict", {"branding": {"brand_name": "Demo Co Scheduling", "primary_color": "#4361ee"}}),
 	("admin", "list_hosts", ("GET",), "A", "", {}),
-	("admin", "invite_host", ("POST",), "A", "email: str, full_name: str, timezone: str", {"email": "demo.host2@example.com", "full_name": "Demo Host Two", "timezone": "Asia/Kolkata"}),
 	("admin", "make_me_host", ("POST",), "A", "", {}),
-	("admin", "set_host_active", ("POST",), "A", "name: str, active: bool", {"name": "HOST-DEMO-0001", "active": True}),
 	("admin", "get_health", ("GET",), "A", "", {}),
-	# T-06 (UI redesign, plan 40 §3.2, §3.3): invite states and Resend; computed for real from T-19 (tests/test_invite_states.py)
+	# T-06 (UI redesign, plan 40 §3.2): invite states, computed for real from T-19 (tests/test_invite_states.py); a resend
+	# is Frappe's resend_invitation, limited by invites.resend_invitation
 	("admin", "list_invite_states", ("GET",), "A", "", {}),
-	("admin", "resend_invite", ("POST",), "A", "name: str", {"name": "HOST-DEMO-0001"}),
 	# A-03 (assignment rules plan §5, docs/assignment-rules/41-api.md): admin only
 	("admin", "list_assignment_rules", ("GET",), "A", "", {}),
 	("admin", "get_assignment_rule_options", ("GET",), "A", "", {}),
-	("admin", "save_assignment_rule", ("POST",), "A", "rule: dict", {"rule": {"title": "Demo rule", "rule": "Round Robin", "event_types": ["ET-DEMO-0001"], "hosts": ["HOST-DEMO-0001"]}}),
-	("admin", "delete_assignment_rule", ("POST",), "A", "name: str", {"name": "RULE-DEMO-0001"}),
-	("admin", "set_assignment_rule_enabled", ("POST",), "A", "name: str, enabled: bool", {"name": "RULE-DEMO-0001", "enabled": False}),
 	# --- api/integrations.py (plan §3.5)
 	("integrations", "get_cards", ("GET",), "HA", "", {}),
 	("integrations", "get_location_options", ("GET",), "HA", "", {}),
@@ -102,7 +77,6 @@ SPEC = [
 	("integrations", "delete_webhook", ("POST",), "A", "name: str", {"name": "WH-DEMO-0001"}),
 	("integrations", "send_test_webhook", ("POST",), "A", "name: str", {"name": "WH-DEMO-0001"}),
 	# --- api/oauth.py (plan §3.5): GET, signed-in only
-	("oauth", "google_callback", ("GET",), "HA", "code: str = '', state: str = '', error: str = ''", {}),
 	("oauth", "zoho_callback", ("GET",), "HA", "code: str = '', state: str = '', location: str = '', error: str = ''", {}),
 ]
 

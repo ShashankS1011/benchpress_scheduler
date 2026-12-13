@@ -82,10 +82,13 @@ def _due_reminders(now: datetime, limit: int) -> list[dict]:
 def _claim(row_name: str, now: datetime) -> bool:
 	"""Mark one reminder row as sent with a conditional UPDATE. True only for the caller whose UPDATE changed
 	the row: two workers (or two overlapping runs) can never both send it."""
-	frappe.db.sql(
-		"update `tabScheduler Booking Reminder` set sent_at_utc = %s where name = %s and sent_at_utc is null",
-		(now, row_name),
-	)
+	reminder = frappe.qb.DocType("Scheduler Booking Reminder")
+	(
+		frappe.qb.update(reminder)
+		.set(reminder.sent_at_utc, now)
+		.where(reminder.name == row_name)
+		.where(reminder.sent_at_utc.isnull())
+	).run()
 	return bool(frappe.db._cursor.rowcount)
 
 

@@ -9,12 +9,11 @@ from urllib.parse import quote
 import frappe
 
 from benchpress_scheduler.api._common import ADMIN_ROLES, SCHEDULER_ROLES
+from benchpress_scheduler.branding import get_public_branding
 from benchpress_scheduler.security.headers import page_nonce
 
 no_cache = 1
 
-_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
-_BRANDING_KEYS = ("organisation_name", "short_name", "logo", "logo_dark", "favicon", "primary_color", "accent_color")
 _BOOT_ROLES = set(SCHEDULER_ROLES) | {"System Manager"}
 
 
@@ -25,24 +24,13 @@ def _safe_url(value) -> str:
 	return ""
 
 
-def _single(doctype: str) -> dict:
-	"""Single doctype values, or {} while the doctype is not installed yet."""
+def _single(doctype: str):
+	"""The cached single (cleared on save), or {} while the doctype is not installed yet."""
 	try:
-		if frappe.db.exists("DocType", doctype):
-			return frappe.db.get_singles_dict(doctype) or {}
+		return frappe.get_cached_doc(doctype)
 	except Exception:
 		frappe.clear_last_message()
 	return {}
-
-
-def get_branding() -> dict:
-	row = _single("Scheduler Branding")
-	out = {key: str(row.get(key) or "").strip()[:140] for key in _BRANDING_KEYS}
-	for key in ("logo", "logo_dark", "favicon"):
-		out[key] = _safe_url(out[key])
-	for key in ("primary_color", "accent_color"):
-		out[key] = out[key] if _COLOR.match(out[key]) else ""
-	return out
 
 
 _LANG = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
@@ -57,10 +45,8 @@ def site_lang() -> str:
 
 def _host_profile(user: str):
 	try:
-		if not frappe.db.exists("DocType", "Scheduler Host"):
-			return None
 		row = frappe.db.get_value(
-			"Scheduler Host", {"user": user}, ["slug", "display_name", "timezone", "time_format"], as_dict=True
+			"Scheduler Host", {"user": user}, ["name", "slug", "display_name", "timezone", "time_format"], as_dict=True
 		)
 		return dict(row) if row else None
 	except Exception:
@@ -119,7 +105,7 @@ def get_context(context):
 		"is_admin": is_admin,
 		"host": _host_profile(user),
 		"image": _safe_url(frappe.db.get_value("User", user, "user_image")),
-		"branding": get_branding(),
+		"branding": get_public_branding(),
 		"settings": {
 			"week_start": settings.get("week_start") or "Monday",
 			"time_format": settings.get("time_format") or "12 h",

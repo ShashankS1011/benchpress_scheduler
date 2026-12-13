@@ -12,11 +12,11 @@ from zoneinfo import available_timezones
 
 import frappe
 from frappe import _
+from frappe.utils import strip_html
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 RESERVED_SLUGS = frozenset({"team", "r", "e", "embed", "api", "assets"})
-_TAG_RE = re.compile(r"<[^>]*>")
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _PHONE_RE = re.compile(r"^[+0-9 ().\-]{5,40}$")
 
@@ -92,7 +92,16 @@ def is_privileged(user: str | None = None) -> bool:
 def strip_markup(value) -> str:
 	"""Tags removed, then every remaining `<` and `>` (an unclosed tag such as `<img src=x onerror=...` has no `>`
 	for the tag pattern to match). Stored text then carries no markup at all, whatever a later view does (SEC-06)."""
-	return _TAG_RE.sub("", str(value or "")).replace("<", "").replace(">", "")
+	return strip_html(str(value or "")).replace("<", "").replace(">", "")
+
+
+def get_json_field(value) -> frappe._dict:
+	"""A JSON field (stored text or an already parsed dict) as a dict: {} when it is empty, not JSON or not an object."""
+	try:
+		data = frappe.parse_json(value or "{}")
+	except ValueError:
+		return frappe._dict()
+	return data if isinstance(data, dict) else frappe._dict()
 
 
 def plain(value, max_len: int, label: str, required: bool = False, multiline: bool = False) -> str:
@@ -217,12 +226,3 @@ def parse_time(value, label: str):
 		return get_time(value)
 	except Exception:
 		bad(_("{0} is not a valid time.").format(_(label)))
-
-
-def is_unchanged(doc, fieldname: str) -> bool:
-	"""True when `fieldname` equals the saved value (always True for a new document)."""
-	if doc.is_new():
-		return True
-	old = frappe.db.get_value(doc.doctype, doc.name, fieldname)
-	new = doc.get(fieldname)
-	return (old or "") == (new or "") if not isinstance(old, int | float) else old == new

@@ -172,11 +172,9 @@ class _Ctx:
 		self.bb = int(ev.buffer_before_min or 0)
 		self.ba = int(ev.buffer_after_min or 0)
 		self.is_group = ev.kind == "Group"
-		settings = frappe.db.get_value(
-			"Scheduler Settings", None, ["week_start", "default_window_days"], as_dict=True
-		) or {}
-		self.week_start = settings.get("week_start") or "Monday"
-		self.default_window = int(settings.get("default_window_days") or 30)
+		settings = frappe.get_cached_doc("Scheduler Settings")
+		self.week_start = settings.week_start or "Monday"
+		self.default_window = int(settings.default_window_days or 30)
 		self.hosts = _event_hosts(ev)
 		names = [h for h, _r in self.hosts]
 		rows = (

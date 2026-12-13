@@ -99,8 +99,7 @@ class TeamFixtures:
 			{"doctype": "Scheduler Booking", "event_type": ev.name, "kind": "One-on-one", "status": status,
 			 "start_utc": start, "end_utc": start + timedelta(minutes=minutes), "invitee_name": "Demo Invitee",
 			 "invitee_email": "demo.blocker@example.com", "is_demo": 1,
-			 "hosts": [{"host": host.name, "role": "Organizer"}],
-			 "history": [{"at_utc": start, "actor": "invitee", "action": "created", "to_start_utc": start}]}
+			 "hosts": [{"host": host.name, "role": "Organizer"}]}
 		).insert(ignore_permissions=True)
 		frappe.db.commit()  # nosemgrep
 		return b
@@ -113,8 +112,7 @@ class TeamFixtures:
 			{"doctype": "Scheduler Booking", "event_type": ev.name, "kind": "Round robin", "status": status,
 			 "start_utc": start, "end_utc": start + timedelta(minutes=30), "invitee_name": "Demo Invitee",
 			 "invitee_email": f"demo.seed{frappe.generate_hash(length=6)}@example.com", "is_demo": 1,
-			 "created_at_utc": created, "hosts": [{"host": host.name, "role": "Assigned"}],
-			 "history": [{"at_utc": start, "actor": "invitee", "action": "created", "to_start_utc": start}]}
+			 "created_at_utc": created, "hosts": [{"host": host.name, "role": "Assigned"}]}
 		).insert(ignore_permissions=True)
 		return doc
 

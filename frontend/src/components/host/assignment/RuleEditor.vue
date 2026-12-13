@@ -26,6 +26,7 @@
 // UiCombobox, UiNumberField, UiButton, UiLink, UiAlertDialog, UiDataState.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+import { createResource } from 'frappe-ui'
 import { __, plural } from '@/i18n'
 import {
   UiAlertDialog,
@@ -75,7 +76,12 @@ import {
 import { WEEKDAYS, ruleSentence, typesText, weekdayName } from './summary'
 
 const props = defineProps<{ rule: RuleRow | null; options: RuleOptions | null }>()
-const emit = defineEmits<{ saved: [RuleRow]; options: [RuleOptions] }>()
+const emit = defineEmits<{ saved: [{ name: string }]; options: [RuleOptions] }>()
+
+// Saved through frappe.client: the rule's controller names every wrong field (`hosts.<i>` names one host row).
+const RULE = 'Scheduler Assignment Rule'
+const insertRule = createResource<{ name: string }>({ url: 'frappe.client.insert' })
+const changeRule = createResource<{ name: string }>({ url: 'frappe.client.set_value' })
 
 const route = useRoute()
 const router = useRouter()
@@ -434,9 +440,12 @@ async function save() {
   if (connection.offline) return
   saving.value = true
   try {
-    const row = await api.post<RuleRow>('admin.save_assignment_rule', { rule: payload(opts.value, form.value, props.rule) })
+    const values = payload(opts.value, form.value, props.rule)
+    const saved = form.value.name
+      ? await changeRule.submit({ doctype: RULE, name: form.value.name, fieldname: values })
+      : await insertRule.submit({ doc: { doctype: RULE, ...values } })
     initial.value = snapshot(form.value)
-    emit('saved', row)
+    emit('saved', { name: saved?.name || form.value.name || '' })
     goList()
   } catch (e) {
     const err = e as { data?: { fields?: unknown }; messages?: string[] } | null

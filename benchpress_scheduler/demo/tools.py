@@ -5,6 +5,7 @@ Not whitelisted: these are callable only from the bench CLI, never over HTTP.
 import json
 
 import frappe
+from frappe.query_builder.functions import Count
 
 
 # Counter key prefixes (all stored under this site's `<db_name>|` namespace):
@@ -68,10 +69,14 @@ def find_text(pattern: str = "%@example.com%") -> dict:
         if not fields:
             continue
         if meta.issingle:
-            n = frappe.db.sql(
-                "select count(*) from `tabSingles` where doctype=%s and `field` in %s and `value` like %s",
-                (dt, fields, pattern),
-            )[0][0]
+            singles = frappe.qb.DocType("Singles")
+            n = (
+                frappe.qb.from_(singles)
+                .select(Count("*"))
+                .where(singles.doctype == dt)
+                .where(singles.field.isin(fields))
+                .where(singles.value.like(pattern))
+            ).run()[0][0]
         else:
             n = 0
             for f in fields:

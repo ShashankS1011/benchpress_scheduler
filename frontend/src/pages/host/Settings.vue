@@ -11,6 +11,7 @@
 // The six states go through UiDataState.
 import { settingsTo } from '@/lib/settingsLink'
 import { computed, onMounted, ref, watch } from 'vue'
+import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import ProfileForm, { type ProfileData } from '@/components/host/ProfileForm.vue'
 import AccountForm from '@/components/host/AccountForm.vue'
@@ -33,6 +34,7 @@ import {
 import { __ } from '@/i18n'
 import { api, ApiError } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { getMyHost } from '@/lib/myHost'
 import { toast } from '@/lib/toast'
 import { zoneOptions } from '@/lib/zones'
 import { isAdmin, session } from '@/stores/session'
@@ -41,6 +43,12 @@ interface Profile extends ProfileData {
   timezone: string
   time_format: string
 }
+/** The person's own Scheduler Host, read and saved through frappe.client. Who they are and whether they take bookings
+ * (user, is_active) are an admin's to change, so they are neither read here nor sent. */
+const HOST = 'Scheduler Host'
+const hostValues = createResource<(Profile & { name: string }) | null>({ url: 'frappe.client.get_value', method: 'GET' })
+const setHost = createResource<Profile>({ url: 'frappe.client.set_value' })
+const hostName = ref('')
 interface Card {
   provider: string
   scope?: string
@@ -110,7 +118,10 @@ async function load() {
   loading.value = true
   loadError.value = null
   try {
-    const p = await api.get<Profile>('host.get_profile')
+    const mine = await getMyHost()
+    const p = mine ? await hostValues.fetch({ doctype: HOST, filters: { name: mine }, fieldname: ['name', ...EDITED] }) : null
+    if (!p?.name) throw Object.assign(new Error(__('You do not have a host profile yet. Ask an admin to invite you as a host.')), { status: 404 })
+    hostName.value = p.name
     form.value = Object.assign({ display_name: '', slug: '', photo: '', bio: '', timezone: 'UTC' }, p, { time_format: fmt(p?.time_format) })
     loaded.value = { ...form.value }
     status.value = 'idle'
@@ -147,7 +158,8 @@ async function save() {
   }
   saving.value = true
   try {
-    const saved = await api.post<Profile>('host.save_profile', { profile: { ...form.value } })
+    const values = Object.fromEntries(EDITED.map((key) => [key, form.value![key]]))
+    const saved = await setHost.submit({ doctype: HOST, name: hostName.value, fieldname: values })
     form.value = { ...form.value, ...saved, time_format: fmt(saved?.time_format) }
     loaded.value = { ...form.value }
     status.value = 'saved'

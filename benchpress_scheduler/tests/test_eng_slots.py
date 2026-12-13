@@ -72,8 +72,7 @@ def make_booking(event, host, start, minutes=30, status="Confirmed", **kw):
 		 "start_utc": start, "end_utc": end, "invitee_name": "Demo Invitee",
 		 "invitee_email": "demo.invitee@example.com", "is_demo": 1,
 		 "buffer_before_min": event.buffer_before_min, "buffer_after_min": event.buffer_after_min,
-		 "hosts": [{"host": host, "role": "Organizer"}],
-		 "history": [{"at_utc": start, "actor": "invitee", "action": "created", "to_start_utc": start}], **kw}
+		 "hosts": [{"host": host, "role": "Organizer"}], **kw}
 	)
 	doc.insert(ignore_permissions=True)
 	return doc

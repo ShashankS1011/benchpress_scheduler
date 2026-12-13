@@ -1,10 +1,10 @@
-"""T-06 (UI redesign): the three new methods of plan 40 §3.1 to §3.3, their roles and their frozen shapes.
+"""T-06 (UI redesign): the methods of plan 40 §3.1 and §3.2, their roles and their frozen shapes. The resend of
+§3.3 is Frappe's resend_invitation since the move to User Invitation (tests/test_invite_states.py).
 
 Run: bench --site scheduler.localhost run-tests --app benchpress_scheduler --module benchpress_scheduler.tests.test_setup_state
 
   host.get_setup_state     GET   Scheduler Host or Admin
   admin.list_invite_states GET   Scheduler Admin
-  admin.resend_invite      POST  Scheduler Admin
 
 T-06 froze the shapes (TestSetupStateContract). T-18 computes get_setup_state for real: TestSetupStateRules checks
 each rule of plan 40 §2.2, `waiting_on`, and the leak rules as host, admin, Guest and no-role. T-19 computes the
@@ -29,11 +29,9 @@ METHODS = {
 	# (module, name): (verbs, roles label, sample args)
 	("host", "get_setup_state"): (["GET"], "HA", {}),
 	("admin", "list_invite_states"): (["GET"], "A", {}),
-	("admin", "resend_invite"): (["POST"], "A", {"name": "HOST-DEMO-0001"}),
 }
 STEP_KEYS = ["email", "integrations", "branding", "people", "teams"]
 STEP_FIELDS = {"key", "done", "required", "by", "can_do", "detail"}
-HOST_DICT_KEYS = {"name", "user", "display_name", "slug", "timezone", "is_active", "user_enabled", "upcoming", "teams"}
 
 
 def _fn(module, name):
@@ -102,23 +100,15 @@ class TestSetupStateContract(IntegrationTestCase):
 			for p in inspect.signature(fn).parameters.values():
 				self.assertIsNot(p.annotation, inspect.Parameter.empty, f"{name}({p.name})")
 
-	def test_resend_invite_refuses_get(self):
-		frappe.local.request = SimpleNamespace(method="GET")
-		try:
-			with self.assertRaises(frappe.PermissionError):
-				frappe.handler.is_valid_http_method(_fn("admin", "resend_invite"))
-		finally:
-			frappe.local.request = None
-
 	def test_every_method_is_in_the_contract_spec(self):
 		from benchpress_scheduler.tests.contract_spec import SPEC
 
 		rows = {(m, n): (list(v), who, sig, a) for m, n, v, who, sig, a in SPEC}
 		self.assertEqual(rows[("host", "get_setup_state")], (["GET"], "HA", "", {}))
 		self.assertEqual(rows[("admin", "list_invite_states")], (["GET"], "A", "", {}))
-		self.assertEqual(rows[("admin", "resend_invite")], (["POST"], "A", "name: str", {"name": "HOST-DEMO-0001"}))
+		self.assertNotIn(("admin", "resend_invite"), rows)
 
-	# -- roles: 403 for Guest and no-role on all three, for a host on the two admin methods ------------
+	# -- roles: 403 for Guest and no-role on both, for a host on the admin method ------------
 	def test_guest_gets_403_from_all_three(self):
 		for module, name in METHODS:
 			self.assertEqual(self._call("Guest", module, name)[:2], (403, "FORBIDDEN"), name)
@@ -129,7 +119,6 @@ class TestSetupStateContract(IntegrationTestCase):
 
 	def test_host_gets_403_from_the_admin_methods_and_reads_the_setup_state(self):
 		self.assertEqual(self._call(HOST, "admin", "list_invite_states")[:2], (403, "FORBIDDEN"))
-		self.assertEqual(self._call(HOST, "admin", "resend_invite")[:2], (403, "FORBIDDEN"))
 		status, _code, result = self._call(HOST, "host", "get_setup_state")
 		self.assertEqual(status, 200)
 		self.assertIsNone(result["workspace"])
@@ -185,38 +174,11 @@ class TestSetupStateContract(IntegrationTestCase):
 		_s, _c, rows = self._call(ADMIN, "admin", "list_invite_states")
 		self.assertIsInstance(rows, list)
 		for row in rows:
-			self.assertEqual(set(row), {"name", "signed_in", "invited_at", "can_resend"})
+			self.assertEqual(set(row), {"name", "signed_in", "invited_at", "can_resend", "invitation"})
 			self.assertIn(row["signed_in"], (0, 1))
 			self.assertIn(row["can_resend"], (0, 1))
 			if row["signed_in"]:
 				self.assertIsNone(row["invited_at"])
-
-	def test_resend_invite_answers_the_invite_host_shape(self):
-		# T-06: the stub answered for the SPEC sample name. T-19 made it real, so it is called for an invited host
-		# of the test's own making (an unknown name is NOT_FOUND); the key check is unchanged.
-		from unittest.mock import patch as _patch
-
-		from benchpress_scheduler.api import _setup as setup_mod
-		from benchpress_scheduler.engine import ratelimit
-
-		invited = "t06s.invited@example.com"
-
-		def _clear():
-			for scope, subject, seconds in (
-				(setup_mod.RESEND_SCOPE_ADMIN, ADMIN, setup_mod.RESEND_PER_ADMIN[1]),
-				(setup_mod.RESEND_SCOPE_ADDRESS, invited, setup_mod.RESEND_PER_ADDRESS[1]),
-			):
-				frappe.cache.delete(frappe.cache.make_key(f"sched_rl:{scope}:{ratelimit.hash_prefix(subject)}:{seconds}"))
-
-		_clear()
-		try:
-			with _patch.dict(frappe.flags, {"mute_emails": True}), _patch.object(setup_mod, "email_ready", return_value=True):
-				_s, _c, made = self._call(ADMIN, "admin", "invite_host", {"email": invited, "full_name": "Demo Invitee", "timezone": "UTC"})
-				_s, _c, result = self._call(ADMIN, "admin", "resend_invite", {"name": made["name"]})
-		finally:
-			_clear()
-		self.assertEqual(set(result), HOST_DICT_KEYS | {"welcome_mail_queued"})
-		self.assertIsInstance(result["welcome_mail_queued"], bool)
 
 
 # ======================================================================================================
@@ -226,7 +188,6 @@ class TestSetupStateContract(IntegrationTestCase):
 from unittest.mock import patch  # noqa: E402
 
 from benchpress_scheduler.api import _setup  # noqa: E402
-from benchpress_scheduler.branding import CACHE_KEY as BRANDING_CACHE_KEY  # noqa: E402
 
 R_ADMIN = "t18s.admin@example.com"
 R_HOST = "t18s.host@example.com"
@@ -281,7 +242,7 @@ def _admin_identities() -> list[str]:
 
 
 def _clear_branding():
-	frappe.cache.delete_value(BRANDING_CACHE_KEY)
+	frappe.clear_document_cache("Scheduler Branding", "Scheduler Branding")
 
 
 class TestSetupStateRules(IntegrationTestCase):

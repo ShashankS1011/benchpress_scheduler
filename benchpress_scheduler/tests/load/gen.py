@@ -44,6 +44,7 @@ from zoneinfo import ZoneInfo
 
 import frappe
 
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.tests.load.common import (
 	DOMAIN,
 	INVITEE_DOMAIN,
@@ -90,7 +91,7 @@ STATE = "gen_state"
 BOOKING, BH, HIST, REM, JOB = (
 	"Scheduler Booking",
 	"Scheduler Booking Host",
-	"Scheduler Booking History",
+	"Version",  # the booking history (engine/history.py)
 	"Scheduler Booking Reminder",
 	"Scheduler Job",
 )
@@ -106,7 +107,7 @@ BOOKING_FIELDS = (
 )  # fmt: skip
 CHILD_STD = ("name", "creation", "modified", "modified_by", "owner", "docstatus", "idx", "parent", "parenttype", "parentfield")
 BH_FIELDS = (*CHILD_STD, "host", "role", "lock_key", "booking_start_utc", "calendar_provider", "calendar_event_id")
-HIST_FIELDS = (*CHILD_STD, "at_utc", "actor", "action", "from_start_utc", "to_start_utc", "note")
+HIST_FIELDS = ("name", "creation", "modified", "modified_by", "owner", "docstatus", "idx", "ref_doctype", "docname", "data")
 REM_FIELDS = (*CHILD_STD, "recipient", "due_at_utc", "sent_at_utc")
 JOB_FIELDS = (
 	"name", "creation", "modified", "modified_by", "owner", "docstatus", "idx",
@@ -654,19 +655,20 @@ def make_booking(world: World, rnd, out: dict) -> bool:
 			(f"{base}h{j}", created, modified, "Administrator", "Guest", 0, j + 1, uid, BOOKING, "hosts",
 			 x, role, f"{x}|{stamp}" if active else None, start, "", "")
 		)  # fmt: skip
-	hist = [(created, "invitee", "created", None, start)]
+	hist = []  # "created" is read from the booking itself
 	if confirm and status in ("Confirmed", "Completed"):
 		hist.append((created + timedelta(minutes=rnd.randint(5, 600)), first_host_user, "accepted", start, None))
 	if status == "Completed":
 		hist.append((terminal_at, "system", "completed", start, None))
 		if no_show:
-			hist.append((end + timedelta(hours=1), first_host_user, "marked no-show", start, None))
+			hist.append((end + timedelta(hours=1), first_host_user, "no_show_marked", start, None))
 	elif status == "Cancelled":
 		hist.append((terminal_at, rnd.choice(("invitee", first_host_user)), "cancelled", start, None))
 	elif status in ("Expired", "Declined"):
 		hist.append((terminal_at, "system" if status == "Expired" else first_host_user, status.lower(), start, None))
-	for j, (at, actor, action, f, to) in enumerate(hist):
-		out["y"].append((f"{base}y{j}", at, at, "Administrator", "Guest", 0, j + 1, uid, BOOKING, "history", at, actor[:140], action, f, to, ""))
+	for j, (at, actor, action, f, _to) in enumerate(hist):
+		user = history.ACTOR_USERS.get(actor, actor)
+		out["y"].append((f"{base}y{j}", at, at, user, user, 0, 0, BOOKING, uid, history.get_version_data(action, from_start=f)))
 	n = 0
 	for minutes, who in world.reminders.get(ev_name, []):
 		due = start - timedelta(minutes=minutes)

@@ -20,7 +20,7 @@ from frappe.tests import IntegrationTestCase
 
 from benchpress_scheduler.demo import data as D
 from benchpress_scheduler.demo import load, tools
-from benchpress_scheduler.engine import slots
+from benchpress_scheduler.engine import history, slots
 
 PWD = os.environ.get("SCHED_DEMO_PASSWORD")
 APP_DIR = os.path.dirname(os.path.dirname(__file__))
@@ -146,7 +146,7 @@ class TestQaDemo(IntegrationTestCase):
 		match = [b for b in by["Confirmed"] if b.event_type == consult and b.start_utc == at11]
 		self.assertEqual(len(match), 1, "host 2 has a confirmed booking at 11:00 London on the demo day")
 		self.assertEqual(frappe.get_all("Scheduler Booking Host", filters={"parent": match[0].name}, pluck="host"), [host2])
-		hist = [h.action for h in frappe.get_doc("Scheduler Booking", match[0].name).history]
+		hist = [h.action for h in history.get_entries(frappe.get_doc("Scheduler Booking", match[0].name))]
 		self.assertEqual(hist, ["created", "accepted"], "made as a request, then accepted")
 
 		webinar = frappe.db.get_value("Scheduler Event Type", {"route_key": "h/demo-host1/product-webinar"})
@@ -525,7 +525,7 @@ class TestQaDemo(IntegrationTestCase):
 		out = load.reset()
 		self.assertEqual(frappe.session.user, staff, "pressed as a System Manager, that user stays signed in")
 		_as("Administrator")
-		self.assertTrue(out["ok"])
+		self.assertTrue(out["demo_day"])
 		self.assertEqual(frappe.db.count("Sessions", {"user": admin}), before_sessions)
 		self.assertEqual({u: frappe.db.get_value("User", u, "creation") for u in D.USER_EMAILS}, created, "users are upserted, never deleted")
 		self.assertEqual(frappe.get_doc("Scheduler Branding").organisation_name, "Demo Co Consulting", "branding kept")
@@ -570,7 +570,7 @@ class TestQaDemo(IntegrationTestCase):
 		self.assertEqual(_counts()["bookings"], 8 + D.HISTORY_TOTAL)
 		# System Manager passes the role check
 		_as(self._staff())
-		self.assertTrue(load.reset()["ok"])
+		self.assertTrue(load.reset()["demo_day"])
 		_as("Administrator")
 
 	def test_a_failed_load_leaves_mail_settings_and_keys_as_they_were(self):

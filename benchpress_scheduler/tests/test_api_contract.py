@@ -22,7 +22,7 @@ API_DIR = APP_DIR / "api"
 NOROLE = "t06.norole@example.com"
 HOST = "t06.hostonly@example.com"
 ADMIN = "t06.admin@example.com"
-INVITED = "demo.host2@example.com"  # the sample argument of admin.invite_host creates this user and host
+INVITED = "demo.host2@example.com"  # made by an older contract run (admin.invite_host, retired); removed if found
 
 
 def _fn(module, name):
@@ -63,7 +63,10 @@ def _layers(fn):
 
 GOOGLE_FIELDS = ("enable", "client_id", "client_secret")
 ZOHO_FIELDS = ("zoho_dc", "zoho_client_id", "zoho_client_secret")
-CONNECTED_APP_NAME = "benchpress-scheduler-gmail"
+# Frappe's own guest-allowed endpoints that this app replaces (hooks.py override_whitelisted_methods): not part of the
+# app's API, they keep Frappe's guest behaviour (a guest is sent to /login and back).
+FRAPPE_OVERRIDES = (("oauth", "connected_app_callback"),)
+CONNECTED_APP_NAMES = ("benchpress-scheduler-gmail", "benchpress-scheduler-calendar")
 
 
 def _snapshot_clients():
@@ -80,7 +83,7 @@ def _snapshot_clients():
 	return {
 		"google": grab("Google Settings", GOOGLE_FIELDS),
 		"zoho": grab("Scheduler Integration Settings", ZOHO_FIELDS),
-		"app": bool(frappe.db.exists("Connected App", CONNECTED_APP_NAME)),
+		"apps": {name for name in CONNECTED_APP_NAMES if frappe.db.exists("Connected App", name)},
 	}
 
 
@@ -91,8 +94,9 @@ def _restore_clients(snap):
 			doc.set(f, v)
 		doc.flags.ignore_permissions = True
 		doc.save()
-	if not snap["app"] and frappe.db.exists("Connected App", CONNECTED_APP_NAME):
-		frappe.delete_doc("Connected App", CONNECTED_APP_NAME, force=True, ignore_permissions=True, delete_permanently=True)
+	for name in CONNECTED_APP_NAMES:
+		if name not in snap["apps"] and frappe.db.exists("Connected App", name):
+			frappe.delete_doc("Connected App", name, force=True, ignore_permissions=True, delete_permanently=True)
 
 
 class TestApiContract(IntegrationTestCase):
@@ -149,8 +153,8 @@ class TestApiContract(IntegrationTestCase):
 			self.assertEqual(actual, list(verbs), f"{module}.{name}")
 
 	def test_no_undocumented_whitelisted_method_in_api_modules(self):
-		documented = {(m, n) for m, n, *_ in SPEC}
-		for module in ("public", "host", "account", "admin", "integrations", "oauth"):
+		documented = {(m, n) for m, n, *_ in SPEC} | set(FRAPPE_OVERRIDES)
+		for module in ("public", "host", "admin", "integrations", "oauth"):
 			mod = importlib.import_module(f"benchpress_scheduler.api.{module}")
 			for name, obj in vars(mod).items():
 				if inspect.isfunction(obj) and obj in frappe.whitelisted and getattr(obj, "__module__", "") == mod.__name__:
@@ -180,7 +184,7 @@ class TestApiContract(IntegrationTestCase):
 
 	# -- roles -----------------------------------------------------------------------------------------
 	def test_role_check_is_the_first_statement(self):
-		for module in ("host", "account", "admin", "integrations", "oauth"):
+		for module in ("host", "admin", "integrations", "oauth"):
 			tree = ast.parse((API_DIR / f"{module}.py").read_text())
 			documented = {n for m, n, *_ in SPEC if m == module}
 			seen = set()
@@ -203,7 +207,8 @@ class TestApiContract(IntegrationTestCase):
 			with self.assertRaises(frappe.PermissionError, msg=f"{module}.{name}"):
 				_fn(module, name)(**args)
 			count += 1
-		self.assertGreaterEqual(count, 50)
+		# profiles, schedules, event types, teams, settings and rules go through Frappe's REST (docs/frappe-reuse)
+		self.assertGreaterEqual(count, 35)
 
 	def test_guest_gets_403_from_every_non_guest_method(self):
 		frappe.set_user("Guest")
@@ -221,7 +226,7 @@ class TestApiContract(IntegrationTestCase):
 			if who == "guest":
 				continue
 			fn = _fn(module, name)
-			if who in ("A", "SM") or (module, name) == ("host", "save_team"):  # only an admin creates a team (T-16)
+			if who in ("A", "SM"):
 				with self.assertRaises(frappe.PermissionError, msg=f"{module}.{name}"):
 					fn(**args)
 			else:
@@ -253,7 +258,12 @@ class TestApiContract(IntegrationTestCase):
 		self.assertEqual(guest, set(GUEST_LIMITS))
 		for module in ("host", "admin", "integrations", "oauth"):
 			text = (API_DIR / f"{module}.py").read_text()
-			self.assertIsNone(re.search(r"allow_guest\s*=\s*True", text), module)
+			overrides = sum(1 for m, _ in FRAPPE_OVERRIDES if m == module)
+			self.assertEqual(len(re.findall(r"allow_guest\s*=\s*True", text)), overrides, module)
+		for module, name in FRAPPE_OVERRIDES:
+			fn = _fn(module, name)
+			self.assertIn(fn, frappe.guest_methods, name)
+			self.assertTrue(_layers(fn), f"{name}: a guest method carries a rate limit")
 		self.assertEqual(len(re.findall(r"allow_guest\s*=\s*True", (API_DIR / "public.py").read_text())), 6)
 		for module, name, _v, who, *_ in SPEC:
 			in_guest = _fn(module, name) in frappe.guest_methods
@@ -355,7 +365,7 @@ class TestApiContract(IntegrationTestCase):
 		self.assertNotIn("connected", {c["state"] for c in cards["cards"]})
 		self.assertEqual(
 			set(_fn("admin", "get_health")()),
-			{"email_ready", "scheduler_enabled", "mail_failed_7d", "mail_waiting", "calendars_to_reconnect", "queued_jobs", "failed_jobs_24h", "demo_mode", "host_name_set", "link_base_url", "scheduler_paused"},
+			{"email_ready", "scheduler_enabled", "mail_failed_7d", "mail_waiting", "calendars_to_reconnect", "queued_jobs", "failed_jobs_24h", "demo_mode", "host_name_set", "link_base_url", "scheduler_paused", "jobs_stalled"},
 		)
 
 	def test_error_body_and_status(self):

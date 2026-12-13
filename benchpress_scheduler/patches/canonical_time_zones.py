@@ -2,6 +2,7 @@
 Chrome reports). Hosts, schedules, bookings and the workspace default get the current name (Asia/Kolkata)."""
 
 import frappe
+from frappe.query_builder import Case
 
 from benchpress_scheduler.engine.tz import LEGACY_ZONES, canonical
 
@@ -16,10 +17,12 @@ def renames() -> dict[str, str]:
 	return {old: canonical(old) for old in LEGACY_ZONES if canonical(old) != old}
 
 
-def _case(field: str, pairs: dict) -> tuple[str, list]:
-	"""`case f when old1 then new1 ... else f end` and its values, for one UPDATE that renames every alias."""
-	sql = "case `{0}` {1} else `{0}` end".format(field, " ".join("when %s then %s" for _ in pairs))
-	return sql, [x for pair in pairs.items() for x in pair]
+def _case(column, pairs: dict):
+	"""`case column when old1 then new1 ... else column end`, for one UPDATE that renames every alias."""
+	case = Case()
+	for old, new in pairs.items():
+		case = case.when(column == old, new)
+	return case.else_(column)
 
 
 def execute():
@@ -28,14 +31,16 @@ def execute():
 	if not pairs:
 		return
 	olds = list(pairs)
-	marks = ", ".join(["%s"] * len(olds))
 	for doctype, field in FIELDS:
 		if frappe.db.table_exists(doctype):
-			case, values = _case(field, pairs)
-			frappe.db.sql(f"update `tab{doctype}` set `{field}` = {case} where `{field}` in ({marks})", (*values, *olds))
-	case, values = _case("value", pairs)
-	frappe.db.sql(
-		f"update `tabSingles` set value = {case} where doctype = 'Scheduler Settings' and field = 'default_timezone' and value in ({marks})",
-		(*values, *olds),
-	)
+			table = frappe.qb.DocType(doctype)
+			frappe.qb.update(table).set(table[field], _case(table[field], pairs)).where(table[field].isin(olds)).run()
+	singles = frappe.qb.DocType("Singles")
+	(
+		frappe.qb.update(singles)
+		.set(singles.value, _case(singles.value, pairs))
+		.where(singles.doctype == "Scheduler Settings")
+		.where(singles.field == "default_timezone")
+		.where(singles.value.isin(olds))
+	).run()
 	frappe.clear_cache(doctype="Scheduler Settings")

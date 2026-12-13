@@ -3,7 +3,7 @@
  "name": "Scheduler Settings",
  "module": "Benchpress Scheduler",
  "creation": "2026-12-04 09:00:00.000000",
- "modified": "2026-12-12 12:00:00.000000",
+ "modified": "2026-12-12 18:00:00.000000",
  "owner": "Administrator",
  "modified_by": "Administrator",
  "custom": 0,
@@ -97,13 +97,6 @@
    "label": "Logs"
   },
   {
-   "fieldname": "log_retention_days",
-   "fieldtype": "Int",
-   "label": "Keep the activity log for (days)",
-   "default": "7",
-   "description": "Finished entries older than this are removed every day (1 to 90 days). Entries still being sent or retried are kept."
-  },
-  {
    "fieldname": "bot_sb",
    "fieldtype": "Section Break",
    "label": "Bot check (optional)",
@@ -139,7 +132,6 @@
   "consent_text",
   "embed_allowed_origins",
   "log_sb",
-  "log_retention_days",
   "bot_sb",
   "turnstile_site_key",
   "turnstile_secret_key"

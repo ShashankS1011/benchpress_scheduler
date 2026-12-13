@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -36,13 +35,15 @@ from frappe.utils import validate_email_address
 
 from benchpress_scheduler.api._common import invalid, sched_error
 from benchpress_scheduler.engine import assign as _assign
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import slots as _slots
 from benchpress_scheduler.engine import tokens as _tokens
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.limits import ACTIVE, window_last_date
-from benchpress_scheduler.engine.validation import known_zone, plain, strip_markup, utcnow
+from benchpress_scheduler.engine.validation import get_json_field, known_zone, plain, strip_markup, utcnow
 from benchpress_scheduler.integrations import jitsi
 from benchpress_scheduler.integrations.base import log_error_redacted
+from benchpress_scheduler.integrations.locks import check_lock_held
 from benchpress_scheduler.jobs import outbox
 
 BOOKING = "Scheduler Booking"
@@ -72,12 +73,6 @@ class _Conflict(Exception):
 # ------------------------------------------------------------------------------------------ helpers
 def _now(now) -> datetime:
 	return _tz.naive_utc(now) if now else utcnow()
-
-
-def _settings() -> dict:
-	return frappe.db.get_value(
-		"Scheduler Settings", None, ["pending_expiry_hours", "consent_text"], as_dict=True
-	) or {}
 
 
 def _load_event(event_type) -> object:
@@ -223,8 +218,8 @@ def _not_offered(ev, hosts, start, now):
 	if start < earliest_start(now, ev.min_notice_minutes):
 		sched_error("OUTSIDE_WINDOW", frappe._("That time is too soon to book."))
 	if hosts:
-		settings = frappe.db.get_value("Scheduler Settings", None, "default_window_days") or 30
-		days = ev.window_days if (ev.window_days or 0) > 0 else int(settings)
+		default_days = frappe.get_cached_doc("Scheduler Settings").default_window_days or 30
+		days = ev.window_days if (ev.window_days or 0) > 0 else int(default_days)
 		zone = _schedule_zone(ev, hosts[0])
 		if _tz.local_date(start, zone) > window_last_date(now, zone, days):
 			sched_error("OUTSIDE_WINDOW", frappe._("That time is too far ahead to book."))
@@ -242,18 +237,28 @@ def _lock_hosts(names) -> None:
 		sched_error("SLOT_TAKEN", frappe._("That time is no longer available. Please pick another."))
 
 
-def _get_wait() -> int | None:
+# Frappe has no API for how long a statement waits for a row lock, so this is the one place with database-specific
+# SQL: MariaDB's `innodb_lock_wait_timeout` (seconds) and Postgres's `lock_timeout` (text such as '5s'). Both are set
+# for the session and put back afterwards, because the expiry tasks run many transactions under one setting.
+def _get_wait() -> int | str | None:
 	try:
-		return int(frappe.db.sql("SELECT @@SESSION.innodb_lock_wait_timeout")[0][0])
+		if frappe.db.db_type == "mariadb":
+			return int(frappe.db.sql("SELECT @@SESSION.innodb_lock_wait_timeout")[0][0])
+		if frappe.db.db_type == "postgres":
+			return str(frappe.db.sql("SHOW lock_timeout")[0][0])
 	except Exception:
 		return None
+	return None
 
 
-def _set_wait(seconds: int | None) -> None:
-	if seconds is None:
+def _set_wait(wait: int | str | None) -> None:
+	if wait is None:
 		return
 	try:
-		frappe.db.sql("SET SESSION innodb_lock_wait_timeout = %s", (int(seconds),))
+		if frappe.db.db_type == "mariadb":
+			frappe.db.sql("SET SESSION innodb_lock_wait_timeout = %s", (int(wait),))
+		elif frappe.db.db_type == "postgres":
+			frappe.db.sql("SET lock_timeout = %s", (f"{wait}s" if isinstance(wait, int) else wait,))
 	except Exception:
 		pass
 
@@ -285,13 +290,6 @@ def _transaction(work, set_wait: bool = True):
 	finally:
 		if set_wait:
 			_set_wait(previous)
-
-
-def _history(doc, action, actor, now, *, from_start=None, to_start=None, note=""):
-	doc.append(
-		"history",
-		{"at_utc": now, "actor": (actor or "system")[:140], "action": action, "from_start_utc": from_start, "to_start_utc": to_start, "note": note or ""},
-	)
 
 
 def _reminder_rows(ev, start, now) -> list[dict]:
@@ -351,7 +349,7 @@ def _shared_location(loc: dict, siblings: list) -> dict:
 
 
 def _pending_expiry(start, now) -> datetime:
-	hours = int(_settings().get("pending_expiry_hours") or DEFAULT_PENDING_HOURS)
+	hours = int(frappe.get_cached_doc("Scheduler Settings").pending_expiry_hours or DEFAULT_PENDING_HOURS)
 	return min(now + timedelta(hours=hours), start)
 
 
@@ -372,11 +370,7 @@ def _pick(ev, usable, *, start, answers, uid, now, rule_names, keep=None) -> tup
 
 def _stored_answers(doc) -> dict:
 	"""The booking's saved answers (clean_answers output) for a new pick on reschedule; {} if unreadable."""
-	try:
-		data = json.loads(doc.answers) if doc.get("answers") else {}
-	except (TypeError, ValueError):
-		return {}
-	return data if isinstance(data, dict) else {}
+	return get_json_field(doc.get("answers"))
 
 
 def _host_rows(ev, slot_hosts: list[str], assigned: str | None) -> list[dict]:
@@ -443,7 +437,6 @@ def create(
 	consent: bool = False,
 	idempotency_key: str | None = None,
 	created_by: str = "Invitee",
-	actor: str | None = None,
 	now: datetime | None = None,
 ) -> BookingResult:
 	"""Create a booking for `event_type` (name or doc) starting at `start` (naive UTC or ISO Z).
@@ -459,8 +452,8 @@ def create(
 	name, email, tz = _validate_invitee(name, email, tz)
 	if idempotency_key is not None:
 		_check_key(idempotency_key)
-	settings = _settings()
-	if created_by == "Invitee" and (settings.get("consent_text") or "").strip() and not consent:
+	settings = frappe.get_cached_doc("Scheduler Settings")
+	if created_by == "Invitee" and (settings.consent_text or "").strip() and not consent:
 		invalid(frappe._("Please accept to continue."), ["consent"])
 	answers = clean_answers(ev, answers)
 
@@ -507,7 +500,7 @@ def create(
 			sched_error("EMAIL_CAP", frappe._("You already have the most bookings allowed for this meeting type."))
 		# 5. round robin pick (assignment rules, then the event type's method), inside the lock
 		doc = frappe.new_doc(BOOKING)
-		doc.booking_uid = "bk_" + secrets.token_hex(12)
+		doc.booking_uid = "bk_" + frappe.generate_hash(length=24)
 		assigned = None
 		if ev.kind == "Round robin":
 			assigned, rule, method = _pick(ev, usable, start=start, answers=answers, uid=doc.booking_uid, now=now, rule_names=rule_names)
@@ -527,7 +520,7 @@ def create(
 				"invitee_name": name,
 				"invitee_email": email,
 				"invitee_timezone": tz,
-				"answers": json.dumps(answers),
+				"answers": answers,
 				"sequence": 0,
 				"manage_token_hash": _tokens.hash_token(token),
 				"token_expires_utc": _tokens.expiry_for(end),
@@ -538,7 +531,7 @@ def create(
 				"buffer_before_min": int(ev.buffer_before_min or 0),
 				"buffer_after_min": int(ev.buffer_after_min or 0),
 				"consent_at_utc": now if consent else None,
-				"consent_text": (settings.get("consent_text") or "") if consent else "",
+				"consent_text": (settings.consent_text or "") if consent else "",
 				**loc,
 			}
 		)
@@ -546,7 +539,6 @@ def create(
 			doc.append("hosts", r)
 		for r in _reminder_rows(ev, start, now):
 			doc.append("reminders", r)
-		_history(doc, "created", actor or ("invitee" if created_by == "Invitee" else "host"), now, to_start=start)
 		doc.insert(ignore_permissions=True)
 		# 6b. job rows in the same transaction (no HTTP)
 		outbox.plan(doc, "pending" if pending else "created", token)
@@ -576,9 +568,7 @@ def _remember_dropped_events(doc, dropped) -> None:
 	"""A round-robin reschedule moved the booking to another host: the first host's calendar event is deleted.
 	The event ids go into `external.dropped_calendar_events` (the provider handlers read them, because the host
 	no longer has a row) and one `cancelled` calendar job per old host is queued."""
-	data = json.loads(doc.external) if doc.get("external") else {}
-	if not isinstance(data, dict):
-		data = {}
+	data = get_json_field(doc.get("external"))
 	gone = data.setdefault("dropped_calendar_events", {})
 	for host, provider, event_id in dropped:
 		gone[host] = {"provider": provider, "event_id": event_id}
@@ -588,11 +578,7 @@ def _remember_dropped_events(doc, dropped) -> None:
 
 def dropped_event_id(booking, host: str, provider: str) -> str:
 	"""The calendar event id left behind by a host that was replaced on this booking ('' when none)."""
-	try:
-		data = json.loads(booking.get("external") or "{}")
-	except ValueError:
-		return ""
-	row = (data.get("dropped_calendar_events") or {}).get(host) if isinstance(data, dict) else None
+	row = (get_json_field(booking.get("external")).get("dropped_calendar_events") or {}).get(host)
 	return str(row.get("event_id") or "") if isinstance(row, dict) and row.get("provider") == provider else ""
 
 
@@ -707,8 +693,8 @@ def _reschedule(name, start, key, actor, now, expected_hash) -> BookingResult:
 		doc.set("reminders", [])
 		for r in _reminder_rows(ev, start, now):
 			doc.append("reminders", r)
-		_history(doc, "rescheduled", actor, now, from_start=old, to_start=start)
-		doc.save(ignore_permissions=True)
+		history.set_entry(doc, "rescheduled", actor, from_start=old, to_start=start)
+		doc.save(ignore_permissions=True, ignore_version=False)
 		outbox.plan(doc, "rescheduled", token)
 		if dropped:
 			_remember_dropped_events(doc, dropped)
@@ -757,8 +743,8 @@ def cancel(name: str, reason: str = "", actor: str = "host", *, now: datetime | 
 		doc.status = "Cancelled"
 		doc.cancel_reason = reason
 		doc.sequence = int(doc.sequence or 0) + 1
-		_history(doc, "cancelled", actor, now, from_start=doc.start_utc, note=reason)
-		doc.save(ignore_permissions=True)
+		history.set_entry(doc, "cancelled", actor, from_start=doc.start_utc, note=reason)
+		doc.save(ignore_permissions=True, ignore_version=False)
 		outbox.plan(doc, "cancelled")
 		return doc.name
 
@@ -800,8 +786,8 @@ def _decide(name, new_status, reason, actor, now):
 		if new == "Confirmed":
 			# R-10: a reminder that fell due while the request waited is dropped, not sent next to the confirmation
 			doc.set("reminders", [r for r in doc.reminders or [] if r.sent_at_utc or (r.due_at_utc and r.due_at_utc > now)])
-		_history(doc, action, "system" if new == "Expired" else actor, now, from_start=doc.start_utc, note=reason if new == "Declined" else "")
-		doc.save(ignore_permissions=True)
+		history.set_entry(doc, action, "system" if new == "Expired" else actor, from_start=doc.start_utc, note=reason if new == "Declined" else "")
+		doc.save(ignore_permissions=True, ignore_version=False)
 		outbox.plan(doc, "created" if new == "Confirmed" else "cancelled")
 		return doc.name
 
@@ -830,36 +816,22 @@ def _system_move(name: str, expect: str, new: str, action: str, due_field: str, 
 
 	It does what the document save does for these two moves (Pending to Expired, Confirmed to Completed) and
 	nothing else: the status, the host rows' lock keys (the booking is no longer active, so its slot is free),
-	one history row by "system". That is 5 statements instead of a full load and save of the document and its
-	three child tables. The row lock and the status check make it safe against a guest or host who changes the
+	one Version by Administrator (the system). That is 4 statements instead of a full load and save of the document
+	and its two child tables. The row lock and the status check make it safe against a guest or host who changes the
 	booking at the same moment. Returns False when the booking is no longer in that state."""
 	row = frappe.db.get_value(BOOKING, name, ["status", "start_utc", due_field], as_dict=True, for_update=True)
 	if not row or row.status != expect or not row.get(due_field) or row[due_field] > now:
 		return False
 	frappe.db.set_value(BOOKING, name, "status", new)
-	frappe.db.sql(
-		"update `tabScheduler Booking Host` set lock_key = null where parent = %s and parenttype = %s and lock_key is not null",
-		(name, BOOKING),
-	)
-	last = frappe.db.sql(
-		"select coalesce(max(idx), 0) from `tabScheduler Booking History` where parent = %s and parenttype = %s and parentfield = 'history'",
-		(name, BOOKING),
-	)[0][0]
-	frappe.get_doc(
-		{
-			"doctype": "Scheduler Booking History",
-			"parent": name,
-			"parenttype": BOOKING,
-			"parentfield": "history",
-			"idx": int(last) + 1,
-			"at_utc": now,
-			"actor": "system",
-			"action": action,
-			"from_start_utc": row.start_utc,
-			"to_start_utc": None,
-			"note": "",
-		}
-	).db_insert()
+	booking_host = frappe.qb.DocType("Scheduler Booking Host")
+	(
+		frappe.qb.update(booking_host)
+		.set(booking_host.lock_key, None)
+		.where(booking_host.parent == name)
+		.where(booking_host.parenttype == BOOKING)
+		.where(booking_host.lock_key.isnotnull())
+	).run()
+	history.add_entry(name, action, changed=[("status", expect, new)], from_start=row.start_utc)
 	changed()
 	return True
 
@@ -919,7 +891,7 @@ def expire_pending(
 def complete_finished(
 	now: datetime | None = None, limit: int = 200, names: list[str] | None = None, budget: float = SYSTEM_BUDGET_SECONDS
 ) -> int:
-	"""Confirmed bookings whose meeting has ended become Completed (history row by "system"). Returns how many."""
+	"""Confirmed bookings whose meeting has ended become Completed (a Version by the system). Returns how many."""
 	now = _now(now)
 	return _system_sweep(
 		{"status": "Confirmed", "end_utc": ("<=", now)},
@@ -945,10 +917,12 @@ def public_view(booking, *, now: datetime | None = None) -> dict:
 	doc = frappe.get_doc(BOOKING, booking) if isinstance(booking, str) else booking
 	ev = frappe.db.get_value(EVENT, doc.event_type, ["title", "color", "seats", "show_seats_left"], as_dict=True) or {}
 	now = _now(now)
-	hosts = []
-	for r in doc.hosts:
-		info = frappe.db.get_value(HOST, r.host, ["display_name", "photo"], as_dict=True) or {}
-		hosts.append({"display_name": info.get("display_name") or "", "photo": info.get("photo") or ""})
+	names = [row.host for row in doc.hosts]
+	cards = {name: {"display_name": "", "photo": ""} for name in names}
+	if names:
+		for row in frappe.get_all(HOST, filters={"name": ("in", names)}, fields=["name", "display_name", "photo"]):
+			cards[row.name] = {"display_name": row.display_name or "", "photo": row.photo or ""}
+	hosts = [cards[name] for name in names]
 	active = doc.status in ACTIVE and doc.end_utc > now
 	view = {
 		"uid": doc.booking_uid,
@@ -976,6 +950,7 @@ def public_view(booking, *, now: datetime | None = None) -> dict:
 
 def set_join_url(booking, url: str, state: str = "Ready") -> None:
 	"""A meeting job reports the join link (or a failure). No history, no new jobs."""
+	check_lock_held()
 	name = booking if isinstance(booking, str) else booking.name
 	if state not in ("None", "Ready", "Pending", "Failed"):
 		raise ValueError("state")
@@ -992,17 +967,17 @@ def set_join_url(booking, url: str, state: str = "Ready") -> None:
 
 def set_external(booking, key: str, value) -> None:
 	"""Record an external id (for example the CRM record) in the booking's `external` JSON."""
+	check_lock_held()
 	name = booking if isinstance(booking, str) else booking.name
 	row = frappe.db.get_value(BOOKING, name, "external", for_update=True)
-	data = json.loads(row) if row else {}
-	if not isinstance(data, dict):
-		data = {}
+	data = get_json_field(row)
 	data[str(key)[:60]] = value
 	frappe.db.set_value(BOOKING, name, "external", json.dumps(data), update_modified=False)
 
 
 def set_calendar_event(booking, host: str, provider: str, event_id: str) -> None:
 	"""Remember the provider's event id on the booking's host row, so a reschedule or cancel can find it."""
+	check_lock_held()
 	name = booking if isinstance(booking, str) else booking.name
 	row = frappe.db.get_value("Scheduler Booking Host", {"parent": name, "parenttype": BOOKING, "host": host}, "name")
 	if not row:

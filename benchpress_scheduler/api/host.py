@@ -1,8 +1,9 @@
 """Host API (plan §3.3). Every method needs Scheduler Host or Scheduler Admin.
 
-T-06 stubs: names, arguments, type hints and verbs are final; bodies return sample data in the documented
-shape until T-16 (profile, schedules, event types, teams) and the booking tickets fill them in. The role
-check is the first statement of every method (plan §8.1-1); the object check ("own", "team") follows it."""
+Only reads that join several doctypes in one round trip, and the booking actions of the engine, live here. A
+profile, schedule, event type or team is read and saved through Frappe's REST (`frappe.client`); the controllers
+check every field and the permission hooks (permissions.py) keep a host to their own rows. The role check is the
+first statement of every method (plan §8.1-1); the object check ("own", "team") follows it."""
 
 import json
 import re
@@ -10,14 +11,14 @@ from datetime import date, datetime, timedelta
 
 import frappe
 from frappe.query_builder.functions import Count
-from frappe.utils import get_time
 
 from benchpress_scheduler.api import booking_reads as reads
 from benchpress_scheduler.api._common import email_ready, invalid, is_admin, require_role, sched_error
 from benchpress_scheduler.engine import booking as engine
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import slots as slots_engine
 from benchpress_scheduler.engine import tz as _tz
-from benchpress_scheduler.engine.validation import RESERVED_SLUGS, check_slug, plural, utcnow
+from benchpress_scheduler.engine.validation import utcnow
 from benchpress_scheduler.jobs import outbox
 from benchpress_scheduler.permissions import _my_teams, booking_reach
 
@@ -27,7 +28,6 @@ from benchpress_scheduler.permissions import _my_teams, booking_reach
 
 # -- helpers (T-16) ---------------------------------------------------------------------------------
 
-PROFILE_FIELDS = ("display_name", "slug", "photo", "bio", "timezone", "time_format")
 EVENT_SCALARS = (
 	"title", "slug", "description", "kind", "duration_minutes", "color", "is_active", "is_secret",
 	"requires_confirmation", "schedule", "buffer_before_min", "buffer_after_min", "min_notice_minutes",
@@ -36,77 +36,16 @@ EVENT_SCALARS = (
 	"assignment_method",  # Round Robin / Load Balancing: how a round robin type picks a host (assignment rules A-03)
 )
 ASSIGNMENT_METHODS = ("Round Robin", "Load Balancing")
-EVENT_ROW_FIELDS = {
-	"hosts": ("host", "role"),  # priority and weight stay in the table but are no longer read or written (D-2)
-	"questions": ("key", "label", "type", "required", "options"),
-	"reminders": ("minutes_before", "recipient"),
-}
 EVENT_LIST_FIELDS = [
 	"name", "title", "slug", "route_key", "kind", "duration_minutes", "color", "is_active",
 	"owner_kind", "host", "team",
 ]
-HOUR_SCALARS = ("title", "timezone", "is_default")
 FUTURE_STATUSES = ("Pending", "Confirmed")
-MAX_PAYLOAD_ROWS = 300
 LIST_CAP = reads.LIST_CAP
 
 
 def _my_host() -> str | None:
 	return frappe.db.get_value("Scheduler Host", {"user": frappe.session.user}, "name")
-
-
-def _need_host() -> str:
-	host = _my_host()
-	if not host:
-		sched_error("NOT_FOUND", frappe._("You do not have a host profile yet. Ask an admin to invite you as a host."))
-	return host
-
-
-def _payload(value, label: str) -> dict:
-	if isinstance(value, str):
-		try:
-			value = frappe.parse_json(value)
-		except Exception:
-			value = None
-	if not isinstance(value, dict):
-		invalid(frappe._("{0} is not valid.").format(frappe._(label)))
-	return value
-
-
-def _rows(value, key: str) -> list[dict]:
-	"""A list of plain dicts from the payload, at most MAX_PAYLOAD_ROWS."""
-	if value in (None, ""):
-		return []
-	if not isinstance(value, list) or len(value) > MAX_PAYLOAD_ROWS:
-		invalid(frappe._("{0} is not valid.").format(frappe._(key)), [key])
-	for row in value:
-		if not isinstance(row, dict):
-			invalid(frappe._("{0} is not valid.").format(frappe._(key)), [key])
-	return value
-
-
-def _flag(value) -> int:
-	return 1 if value in (True, 1, "1", "true", "True") else 0
-
-
-def _fmt_time(value) -> str:
-	"""HH:MM for a Time value; 23:59:59 (end of day) is shown as 24:00."""
-	if value in (None, ""):
-		return ""
-	t = get_time(value)
-	if t.hour == 23 and t.minute == 59 and t.second == 59:
-		return "24:00"
-	return t.strftime("%H:%M")
-
-
-def _parse_time_input(value, label: str):
-	"""'HH:MM', 'HH:MM:SS' or '24:00' (end of day) to a value the Time field stores."""
-	text = str(value or "").strip()
-	if text == "24:00":
-		return "23:59:59"
-	if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?", text):
-		invalid(frappe._("{0} is not a valid time. Use 09:00 or 17:30.").format(label), ["hours"])
-	return text if len(text) == 8 else text + ":00"
 
 
 def _host_display_names(hosts) -> dict:
@@ -126,173 +65,6 @@ def _host_photos(hosts) -> dict:
 		return {}
 	rows = frappe.db.get_values("Scheduler Host", {"name": ("in", hosts)}, ["name", "photo"], as_dict=True)
 	return {r.name: r.photo for r in rows if r.photo}
-
-
-# -- profile ------------------------------------------------------------------------------------------
-
-
-def _profile_dict(doc) -> dict:
-	return {
-		"name": doc.name,
-		"display_name": doc.display_name,
-		"slug": doc.slug,
-		"photo": doc.photo or "",
-		"bio": doc.bio or "",
-		"timezone": doc.timezone,
-		"time_format": doc.time_format or "12 h",
-		"default_schedule": doc.default_schedule or "",
-	}
-
-
-@frappe.whitelist(methods=["GET"])
-def get_profile():
-	require_role()
-	doc = frappe.get_doc("Scheduler Host", _need_host())
-	doc.check_permission("read")
-	return _profile_dict(doc)
-
-
-@frappe.whitelist(methods=["POST"])
-def save_profile(profile: dict):
-	require_role()
-	data = _payload(profile, "Profile")
-	doc = frappe.get_doc("Scheduler Host", _need_host())
-	if "slug" in data:
-		slug = str(data["slug"] or "").strip().lower()
-		try:
-			check_slug(slug, "Slug", reserved=True)
-		except frappe.ValidationError:
-			frappe.clear_last_message()
-			invalid(_slug_message(slug), ["slug"])
-	for field in PROFILE_FIELDS:
-		if field not in data:
-			continue
-		value = data[field]
-		if field == "time_format":
-			value = {"12h": "12 h", "24h": "24 h"}.get(str(value), value)
-		doc.set(field, value)
-	doc.save()
-	return _profile_dict(doc)
-
-
-def _slug_message(slug: str) -> str:
-	if slug in RESERVED_SLUGS:
-		return frappe._("This slug is reserved. Choose another.")
-	return frappe._(
-		"Slug must be 3 to 50 characters: lower-case letters, digits and hyphens, not starting or ending with a hyphen."
-	)
-
-
-# -- schedules ----------------------------------------------------------------------------------------
-
-
-def _schedule_dict(doc) -> dict:
-	overrides = []
-	for o in doc.overrides or []:
-		row = {
-			"date": str(o.date_from),
-			"is_unavailable": 1 if o.is_unavailable else 0,
-			"start": _fmt_time(o.start_time),
-			"end": _fmt_time(o.end_time),
-		}
-		if o.date_to and str(o.date_to) != str(o.date_from):
-			row["date_to"] = str(o.date_to)
-		overrides.append(row)
-	return {
-		"name": doc.name,
-		"title": doc.title,
-		"timezone": doc.timezone,
-		"is_default": 1 if doc.is_default else 0,
-		"hours": [
-			{"day": h.weekday, "start": _fmt_time(h.start_time), "end": _fmt_time(h.end_time)}
-			for h in doc.hours or []
-		],
-		"overrides": overrides,
-	}
-
-
-@frappe.whitelist(methods=["GET"])
-def list_schedules():
-	require_role()
-	host = _my_host()
-	if not host:
-		return []
-	names = frappe.get_list(
-		"Scheduler Schedule",
-		filters={"host": host},
-		fields=["name", "title", "is_default"],
-		order_by="is_default desc, creation asc",
-		limit=100,
-	)
-	return [_schedule_dict(frappe.get_doc("Scheduler Schedule", n.name)) for n in names]
-
-
-@frappe.whitelist(methods=["POST"])
-def save_schedule(schedule: dict):
-	require_role()
-	data = _payload(schedule, "Schedule")
-	hours = [
-		{
-			"weekday": str(h.get("day") or ""),
-			"start_time": _parse_time_input(h.get("start"), f"{h.get('day') or 'Day'}: start"),
-			"end_time": _parse_time_input(h.get("end"), f"{h.get('day') or 'Day'}: end"),
-		}
-		for h in _rows(data.get("hours"), "hours")
-	]
-	overrides = []
-	for o in _rows(data.get("overrides"), "overrides"):
-		unavailable = _flag(o.get("is_unavailable"))
-		overrides.append(
-			{
-				"date_from": o.get("date") or o.get("date_from"),
-				"date_to": o.get("date_to") or None,
-				"is_unavailable": unavailable,
-				"start_time": None if unavailable else _parse_time_input(o.get("start"), f"{o.get('date')}: start"),
-				"end_time": None if unavailable else _parse_time_input(o.get("end"), f"{o.get('date')}: end"),
-			}
-		)
-	if data.get("name"):
-		doc = frappe.get_doc("Scheduler Schedule", str(data["name"]))
-		doc.check_permission("write")
-	else:
-		host = _my_host()
-		if is_admin() and data.get("host"):
-			host = str(data["host"])
-		elif data.get("host") and data["host"] != host:
-			sched_error("FORBIDDEN", frappe._("You do not have access to this."))
-		if not host:
-			sched_error("NOT_FOUND", frappe._("You do not have a host profile yet."))
-		doc = frappe.new_doc("Scheduler Schedule")
-		doc.host = host
-	for field in HOUR_SCALARS:
-		if field in data:
-			doc.set(field, _flag(data[field]) if field == "is_default" else data[field])
-	doc.set("hours", [])
-	for row in hours:
-		doc.append("hours", row)
-	doc.set("overrides", [])
-	for row in overrides:
-		doc.append("overrides", row)
-	doc.save()
-	return _schedule_dict(doc)
-
-
-@frappe.whitelist(methods=["POST"])
-def delete_schedule(name: str):
-	require_role()
-	doc = frappe.get_doc("Scheduler Schedule", name)
-	doc.check_permission("delete")
-	users = frappe.db.count("Scheduler Event Type", {"schedule": doc.name})
-	if users:
-		invalid(
-			plural(
-				users,
-				"This schedule is used by {0} event type. Choose another schedule for it first.",
-				"This schedule is used by {0} event types. Choose another schedule for them first.",
-			)
-		)
-	frappe.delete_doc("Scheduler Schedule", doc.name)
-	return {"ok": True}
 
 
 # -- event types --------------------------------------------------------------------------------------
@@ -383,150 +155,25 @@ def _event_full(doc) -> dict:
 	return out
 
 
-def _load_event(name: str, ptype: str = "read"):
-	doc = frappe.get_doc("Scheduler Event Type", name)
-	doc.check_permission(ptype)
-	return doc
-
-
 @frappe.whitelist(methods=["GET"])
 def get_event_defaults():
 	"""Workspace defaults a new event type starts from (R-WS-02)."""
 	require_role()
-	from benchpress_scheduler.benchpress_scheduler.doctype.scheduler_event_type.scheduler_event_type import _workspace_defaults
+	from benchpress_scheduler.benchpress_scheduler.doctype.scheduler_event_type.scheduler_event_type import (
+		get_workspace_defaults,
+	)
 
-	notice, window = _workspace_defaults()
+	notice, window = get_workspace_defaults()
 	return {"min_notice_minutes": notice, "window_days": window}
 
 
 @frappe.whitelist(methods=["GET"])
 def get_event_type(name: str):
 	require_role()
-	return _event_full(_load_event(name))
-
-
-def _apply_event_payload(doc, data: dict):
-	for field in EVENT_SCALARS:
-		if field not in data:
-			continue
-		value = data[field]
-		if field in ("is_active", "is_secret", "requires_confirmation", "show_seats_left"):
-			value = _flag(value)
-		doc.set(field, value)
-	for table, fields in EVENT_ROW_FIELDS.items():
-		if table not in data:
-			continue
-		# Plan §3, no data loss: a host row keeps its stored priority and weight (nothing reads them since D-2, but a
-		# rollback to 0.2.x would). Copy them from the old row of the same host; a new host takes the defaults.
-		kept = {}
-		if table == "hosts":
-			for old in doc.get("hosts") or []:
-				kept.setdefault(old.host, {"priority": old.priority, "weight": old.weight})
-		doc.set(table, [])
-		for row in _rows(data[table], table):
-			values = {f: row.get(f) for f in fields if f in row}
-			if table == "hosts" and values.get("host") in kept:
-				values.update(kept[values["host"]])
-			doc.append(table, values)
-
-
-@frappe.whitelist(methods=["POST"])
-def save_event_type(event_type: dict):
-	require_role()
-	data = _payload(event_type, "Event type")
-	if data.get("name"):
-		doc = _load_event(str(data["name"]), "write")
-		if data.get("owner_kind") and data["owner_kind"] != doc.owner_kind:
-			sched_error("FORBIDDEN", frappe._("You cannot change this after the event type is created."))
-	else:
-		doc = frappe.new_doc("Scheduler Event Type")
-		doc.owner_kind = data.get("owner_kind") or "Host"
-		if doc.owner_kind == "Team":
-			doc.team = data.get("team")
-		else:
-			mine = _my_host()
-			if not mine and not is_admin():
-				_need_host()
-			wanted = data.get("host") or mine
-			if wanted != mine and not is_admin():
-				sched_error("FORBIDDEN", frappe._("You do not have access to this."))
-			doc.host = wanted
-	if data.get("assignment_method") not in (None, "", *ASSIGNMENT_METHODS):
-		invalid(frappe._("Choose how the host is picked."), ["assignment_method"])
-	_apply_event_payload(doc, data)
-	doc.save() if doc.get("name") and not doc.is_new() else doc.insert()
+	doc = frappe.get_doc("Scheduler Event Type", name)
+	doc.check_permission("read")
 	return _event_full(doc)
 
-
-def _copy_slug(doc) -> str:
-	base = f"{doc.slug}-copy"[:44].rstrip("-")
-	owner = {"host": doc.host} if doc.owner_kind == "Host" else {"team": doc.team}
-	slug, n = base, 2
-	while frappe.db.exists("Scheduler Event Type", {**owner, "slug": slug}):
-		slug = f"{base}-{n}"
-		n += 1
-	return slug
-
-
-@frappe.whitelist(methods=["POST"])
-def duplicate_event_type(name: str):
-	require_role()
-	source = _load_event(name, "write")
-	copy = frappe.copy_doc(source)
-	copy.slug = _copy_slug(source)
-	copy.title = f"{source.title[:130]} (copy)"
-	copy.is_active = 0
-	copy.is_demo = 0
-	copy.insert()
-	return _event_full(copy)
-
-
-@frappe.whitelist(methods=["POST"])
-def set_event_type_active(name: str, active: bool):
-	"""Turn an event type on or off. Off stops new bookings; `upcoming` in the answer counts the bookings still to come,
-	which stay valid: invitees can still reschedule or cancel them (R-08)."""
-	require_role()
-	doc = _load_event(name, "write")
-	doc.is_active = _flag(active)
-	doc.save()
-	return {**_event_full(doc), "upcoming": upcoming_by_event([doc.name]).get(doc.name, 0)}
-
-
-@frappe.whitelist(methods=["POST"])
-def delete_event_type(name: str):
-	require_role()
-	doc = _load_event(name, "delete")
-	future = frappe.db.count(
-		"Scheduler Booking",
-		{"event_type": doc.name, "status": ("in", FUTURE_STATUSES), "end_utc": (">", utcnow())},
-	)
-	if future:
-		invalid(
-			plural(
-				future,
-				"This event type has {0} upcoming booking. Cancel it first, or turn the event type off.",
-				"This event type has {0} upcoming bookings. Cancel them first, or turn the event type off.",
-			)
-		)
-	try:
-		frappe.delete_doc("Scheduler Event Type", doc.name)
-	except frappe.LinkExistsError:
-		frappe.clear_messages()  # drop Frappe's own "linked with Scheduler Booking bk_..." text
-		invalid(frappe._("This event type has past bookings and cannot be deleted. Turn it off instead."))
-	return {"ok": True}
-
-
-@frappe.whitelist(methods=["GET"])
-def list_hosts_for_picker():
-	require_role()
-	rows = frappe.get_list(
-		"Scheduler Host",
-		filters={"is_active": 1},
-		fields=["name", "display_name", "photo"],
-		order_by="display_name asc",
-		limit=LIST_CAP,
-	)
-	return [{"name": r.name, "display_name": r.display_name, "photo": r.photo or ""} for r in rows]
 
 # -- bookings and dashboard (T-17) ---------------------------------------------------------------------
 
@@ -676,10 +323,6 @@ def list_bookings(
 	require_role()
 	if tab not in TABS:
 		invalid(frappe._("Choose upcoming, pending, past or cancelled."), ["tab"])
-	try:
-		page, page_size = int(page), int(page_size)
-	except (TypeError, ValueError):
-		invalid(frappe._("Page and page size must be whole numbers."), ["page"])
 	page = max(page, 1)
 	page_size = min(max(page_size, 1), MAX_PAGE)
 	offset = (page - 1) * page_size
@@ -728,18 +371,19 @@ def _row_of(name: str) -> dict:
 	return _row_dicts(rows)[0]
 
 
-def _who(actor: str, invitee_name: str) -> str:
-	"""History actor to a display name: a user's full name, 'invitee' as the invitee's name, 'system'."""
-	if not actor:
-		return ""
-	if actor == "invitee":
-		return invitee_name or frappe._("Invitee")
-	if actor == "system":
-		return frappe._("System")
-	if actor in ("host", "admin"):
-		return frappe._("Host")
-	full = frappe.db.get_value("User", actor, "full_name") if frappe.db.exists("User", actor) else None
-	return full or actor
+def get_actor_names(users: set[str], invitee_name: str) -> dict[str, str]:
+	"""History actors (Version owners) to display names: Guest is the invitee, Administrator the system, another user
+	their full name. A host never sees an admin's name (D-30): someone else's admin action reads "Admin"."""
+	viewer_is_admin = is_admin()
+	people = sorted(users - {"Guest", "Administrator"})
+	full_names = {}
+	if people:
+		full_names = dict(frappe.db.get_values("User", {"name": ("in", people)}, ["name", "full_name"]))
+	names = {"Guest": invitee_name or frappe._("Invitee"), "Administrator": frappe._("System")}
+	for user in people:
+		hidden = not viewer_is_admin and user != frappe.session.user and is_admin(user)
+		names[user] = frappe._("Admin") if hidden else (full_names.get(user) or user)
+	return names
 
 
 def _answers(doc) -> dict:
@@ -804,22 +448,24 @@ def get_booking(uid: str):
 		"expires_at": _tz.iso_z(doc.expires_at_utc) if doc.expires_at_utc else "",
 		"assigned_by": _assigned_by(doc),
 	}
-	history = [
+	entries = history.get_entries(doc)
+	actors = get_actor_names({entry.actor for entry in entries}, doc.invitee_name)
+	history_rows = [
 		{
-			"action": h.action,
-			"at": _tz.iso_z(h.at_utc),
-			"by": _who(h.actor, doc.invitee_name),
-			"from": _tz.iso_z(h.from_start_utc) if h.from_start_utc else "",
-			"to": _tz.iso_z(h.to_start_utc) if h.to_start_utc else "",
-			"note": h.note or "",
+			"action": entry.action,
+			"at": _tz.iso_z(entry.at_utc),
+			"by": actors[entry.actor],
+			"from": _tz.iso_z(entry.from_start_utc) if entry.from_start_utc else "",
+			"to": _tz.iso_z(entry.to_start_utc) if entry.to_start_utc else "",
+			"note": entry.note,
 		}
-		for h in doc.history or []
+		for entry in entries
 	]
 	integrations = [
 		{**i, "at": _tz.iso_z(i["at"]) if isinstance(i.get("at"), datetime) else i.get("at")}
 		for i in outbox.status_for(doc.name, with_audience=True)
 	]
-	return {"booking": booking, "history": history, "integrations": integrations}
+	return {"booking": booking, "history": history_rows, "integrations": integrations}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -951,7 +597,7 @@ def _warnings(host) -> dict:
 	"""Dashboard warnings, most urgent first (R-05, R-06, R-14), and the numbers behind them in ``alerts``.
 
 	Everyone: email not set up, their own calendar to reconnect, booking mail that failed (a host: their bookings
-	only). Admins also: the Frappe scheduler is off or paused, other hosts' calendars to reconnect, all failed mail."""
+	only). Admins also: the Frappe scheduler is off or paused or its jobs do not run, other hosts' calendars to reconnect, all failed mail."""
 	from benchpress_scheduler.jobs import health
 
 	admin = is_admin()
@@ -962,6 +608,8 @@ def _warnings(host) -> dict:
 		state = health.scheduler_state()
 		if state != "running":
 			warnings.append("scheduler_off" if state == "off" else "scheduler_paused")
+		elif health.jobs_stalled():
+			warnings.append("jobs_stalled")
 	mine = health.calendars_to_reconnect(host) if host else []
 	if mine:
 		warnings.append("calendar_needs_reconnect")
@@ -1018,56 +666,6 @@ def list_teams():
 	]
 
 
-def _team_dict(doc) -> dict:
-	names = _host_display_names(m.host for m in doc.members or [])
-	managed = _managed_teams(_my_host())
-	return {
-		"name": doc.name,
-		"title": doc.title,
-		"slug": doc.slug,
-		"description": doc.description or "",
-		"logo": doc.logo or "",
-		"is_active": 1 if doc.is_active else 0,
-		"can_manage": bool(is_admin() or doc.name in managed),
-		"members": [
-			{"host": m.host, "display_name": names.get(m.host, ""), "is_manager": 1 if m.is_manager else 0}
-			for m in doc.members or []
-		],
-	}
-
-
-@frappe.whitelist(methods=["GET"])
-def get_team(name: str):
-	require_role()
-	doc = frappe.get_doc("Scheduler Team", name)
-	doc.check_permission("read")
-	return _team_dict(doc)
-
-
-@frappe.whitelist(methods=["POST"])
-def save_team(team: dict):
-	require_role()
-	data = _payload(team, "Team")
-	if data.get("name"):
-		doc = frappe.get_doc("Scheduler Team", str(data["name"]))
-		doc.check_permission("write")
-	else:
-		doc = frappe.new_doc("Scheduler Team")  # only an admin passes the insert check (plan §2.4)
-	for field in ("title", "slug", "description", "logo"):
-		if field in data:
-			doc.set(field, data[field])
-	if "is_active" in data:
-		doc.is_active = _flag(data["is_active"])
-	if "members" in data:
-		members = _rows(data["members"], "members")
-		if doc.get("name") and not is_admin() and members and not any(_flag(m.get("is_manager")) for m in members):
-			invalid(frappe._("A team needs at least one manager."), ["members"])
-		doc.set("members", [])
-		for m in members:
-			doc.append("members", {"host": m.get("host"), "is_manager": _flag(m.get("is_manager"))})
-	doc.save() if not doc.is_new() else doc.insert()
-	return _team_dict(doc)
-
 # Words of docs/assignment-rules/44-ux.md §3 (assignment rules plan §4, engine/assign.py). The frontend keeps the
 # same words as its fallback. No admin is named in any of them.
 RULE_TEXT = (
@@ -1093,10 +691,6 @@ def get_team_counts(name: str, days: int = 30):
 	confirmed (event-host priority and weight are no longer read: owner decision D-2). Also the words of
 	44-ux §3: `rule_text` (general), `rule_texts` (by assignment method) and `rules_text`."""
 	require_role()
-	try:
-		days = int(days)
-	except (TypeError, ValueError):
-		invalid(frappe._("Days must be a whole number."), ["days"])
 	days = min(max(days, 1), 365)
 	team = frappe.get_doc("Scheduler Team", str(name or ""))
 	team.check_permission("read")

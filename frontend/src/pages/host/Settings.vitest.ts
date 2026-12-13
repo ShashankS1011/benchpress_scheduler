@@ -7,6 +7,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 const get = vi.fn()
 const post = vi.fn()
 vi.mock('@/api', () => ({ api: { get: (...a: any[]) => get(...a), post: (...a: any[]) => post(...a) }, ApiError: class {} }))
+// frappe.client through frappe-ui: reads go to `get`, writes to `post`, with the method's dotted name
+vi.mock('frappe-ui', () => ({
+  createResource: (options: { url: string }) => ({
+    fetch: (params: unknown) => get(options.url, params),
+    submit: (params: unknown) => post(options.url, params),
+  }),
+}))
 const session = vi.hoisted(() => ({ user: 'Administrator', fullName: 'Administrator', host: null as any, isAdmin: true }))
 vi.mock('@/stores/session', () => ({ session, isAdmin: () => session.isAdmin }))
 import Settings from './Settings.vue'
@@ -26,7 +33,7 @@ describe('Settings without a host profile', () => {
 
   it('Administrator: their own account form, a line with Open People, no Make me a host, no host profile call', async () => {
     const account = { email: 'admin@example.com', first_name: 'Administrator', last_name: '', full_name: 'Administrator', user_image: '', time_zone: 'Asia/Kolkata' }
-    get.mockImplementation((url: string) => Promise.resolve(url === 'account.get_account' ? account : {}))
+    get.mockImplementation((url: string) => Promise.resolve(url === 'frappe.client.get_value' ? account : {}))
     post.mockResolvedValue({ ...account, first_name: 'Site', last_name: 'Admin', full_name: 'Site Admin' })
     const w = await show()
     expect(w.find('[data-testid=account-form]').exists()).toBe(true)
@@ -34,11 +41,15 @@ describe('Settings without a host profile', () => {
     expect(w.get('[data-testid=settings-no-host]').text()).toContain('You do not take bookings with this account')
     expect(w.find('[data-testid=settings-no-host-people]').exists()).toBe(true)
     expect(w.find('[data-testid=make-me-host]').exists()).toBe(false)
-    expect(get).toHaveBeenCalledWith('account.get_account')
-    expect(get).not.toHaveBeenCalledWith('host.get_profile')
+    expect(get).toHaveBeenCalledWith('frappe.client.get_value', { doctype: 'User', filters: { name: 'Administrator' }, fieldname: ['email', 'full_name', 'first_name', 'last_name', 'user_image', 'time_zone'] })
+    expect(get.mock.calls.some(([, params]) => (params as any)?.doctype === 'Scheduler Host')).toBe(false)
     await w.get('form[data-testid=account-form], [data-testid=account-form] form').trigger('submit')
     await flushPromises()
-    expect(post).toHaveBeenCalledWith('account.save_account', { account: { first_name: 'Administrator', last_name: '', user_image: '', time_zone: 'Asia/Kolkata' } })
+    expect(post).toHaveBeenCalledWith('frappe.client.set_value', {
+      doctype: 'User',
+      name: 'Administrator',
+      fieldname: { first_name: 'Administrator', last_name: '', user_image: '', time_zone: 'Asia/Kolkata' },
+    })
     expect(session.fullName).toBe('Site Admin')
   })
 
@@ -57,12 +68,28 @@ describe('Settings without a host profile', () => {
   })
 
   it('a host gets the profile form as before', async () => {
-    Object.assign(session, { user: 'host@example.com', host: { slug: 'h' }, isAdmin: false })
+    Object.assign(session, { user: 'host@example.com', host: { name: 'HOST-1', slug: 'h' }, isAdmin: false })
     get.mockImplementation((url: string) =>
-      Promise.resolve(url === 'host.get_profile' ? { display_name: 'Host', slug: 'h', timezone: 'UTC', time_format: '24 h' } : { cards: [], mail: null }),
+      Promise.resolve(
+        url === 'frappe.client.get_value' ? { name: 'HOST-1', display_name: 'Host', slug: 'host-one', timezone: 'UTC', time_format: '24 h' } : { cards: [], mail: null },
+      ),
     )
+    post.mockImplementation((_url: string, params: any) => Promise.resolve({ ...params.fieldname, time_format: '24 h' }))
     const w = await show()
     expect(w.find('[data-testid=settings-no-host]').exists()).toBe(false)
-    expect(get).toHaveBeenCalledWith('host.get_profile')
+    expect(get).toHaveBeenCalledWith('frappe.client.get_value', {
+      doctype: 'Scheduler Host',
+      filters: { name: 'HOST-1' },  // by name from the boot data: a host may not filter hosts by `user`
+      fieldname: ['name', 'display_name', 'slug', 'photo', 'bio', 'timezone', 'time_format'],
+    })
+    // the profile is saved on the host's own row, never who they are or whether they take bookings
+    await w.vm.$nextTick()
+    await (w.vm as any).$.setupState.save()
+    await flushPromises()
+    const [url, params] = post.mock.calls[0]
+    expect(url).toBe('frappe.client.set_value')
+    expect(params.doctype).toBe('Scheduler Host')
+    expect(params.name).toBe('HOST-1')
+    expect(Object.keys(params.fieldname).sort()).toEqual(['bio', 'display_name', 'photo', 'slug', 'time_format', 'timezone'])
   })
 })

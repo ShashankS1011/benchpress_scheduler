@@ -1,4 +1,7 @@
-"""permission_query_conditions and has_permission hooks, one pair per doctype of plan §2.4.
+"""permission_query_conditions and has_permission hooks for the doctypes a host is narrowed on (plan §2.4).
+
+The doctypes only admins use (Settings, Branding, Integration Settings, Connection, Job, Webhook) have no hook:
+their DocType permission rows already decide, which is what a hook that answers "" or True did.
 
 How Frappe reads these (frappe/permissions.py has_controller_permissions): a has_permission hook can
 only DENY. It must return True to leave the decision to the DocType permissions; None or False
@@ -15,19 +18,6 @@ import frappe
 ADMINS = {"System Manager", "Scheduler Admin"}
 APP_ROLES = ("Scheduler Admin", "Scheduler Host", "System Manager")
 READ_LIKE = {"read", "select", "print", "email", "export", "report", "share"}
-DOCTYPES = (
-	"Scheduler Settings",
-	"Scheduler Branding",
-	"Scheduler Integration Settings",
-	"Scheduler Host",
-	"Scheduler Schedule",
-	"Scheduler Team",
-	"Scheduler Event Type",
-	"Scheduler Booking",
-	"Scheduler Connection",
-	"Scheduler Job",
-	"Scheduler Webhook",
-)
 
 
 # -- helpers --------------------------------------------------------------------------------------
@@ -41,6 +31,7 @@ def _unrestricted(user) -> bool:
 	return user == "Administrator" or bool(set(frappe.get_roles(user)) & ADMINS)
 
 
+@frappe.request_cache
 def _my_host(user):
 	return frappe.db.get_value("Scheduler Host", {"user": user}, "name")
 
@@ -49,13 +40,30 @@ def _is_new(doc) -> bool:
 	return bool(doc.is_new() if hasattr(doc, "is_new") else doc.get("__islocal"))
 
 
-def _my_teams(host, managers_only=False) -> list[str]:
+@frappe.request_cache
+def _my_teams(host, managers_only=False) -> tuple[str, ...]:
+	"""A tuple: the request cache hands every caller the same object."""
 	if not host:
-		return []
+		return ()
 	filters = {"host": host, "parenttype": "Scheduler Team"}
 	if managers_only:
 		filters["is_manager"] = 1
-	return frappe.get_all("Scheduler Team Member", filters=filters, pluck="parent")
+	return tuple(frappe.get_all("Scheduler Team Member", filters=filters, pluck="parent"))
+
+
+def reset_reach_cache(doc=None, method=None):
+	"""doc_events of Scheduler Host and Scheduler Team: a host or a membership changed in this request, so the
+	request cache of `_my_host` and `_my_teams` is out of date. It is dropped again if the change is rolled back
+	(the pattern of frappe.clear_document_cache), so a membership that never landed is not kept either."""
+	remove_reach_cache()
+	frappe.db.after_rollback.add(remove_reach_cache)
+
+
+def remove_reach_cache():
+	cache = getattr(frappe.local, "request_cache", None)
+	if cache is not None:
+		cache.pop(_my_host.__wrapped__, None)
+		cache.pop(_my_teams.__wrapped__, None)
 
 
 def _in_list(values) -> str:
@@ -77,25 +85,6 @@ def _event_scope_ok(row, host, managed) -> bool:
 	return False
 
 
-# -- singles: admins only (hosts read through our API) -------------------------------------------
-
-
-def settings_query(user=None):
-	return "" if _unrestricted(_user(user)) else "1=0"
-
-
-def settings_permission(doc=None, ptype=None, user=None, **kwargs):
-	return _unrestricted(_user(user))
-
-
-def branding_query(user=None):
-	return "" if _unrestricted(_user(user)) else "1=0"
-
-
-def branding_permission(doc=None, ptype=None, user=None, **kwargs):
-	return _unrestricted(_user(user))
-
-
 # -- Scheduler Host: read all active, write own -------------------------------------------------
 
 
@@ -114,7 +103,8 @@ def host_permission(doc=None, ptype=None, user=None, **kwargs):
 		return bool(doc.get("is_active")) or doc.get("user") == user
 	if ptype != "write" or _is_new(doc):
 		return False
-	# the saved owner decides; a changed `user` or `is_active` is refused by the controller (417)
+	# the saved owner decides; `user` and `is_active` sit at higher permission levels, so Frappe silently keeps their
+	# stored values when a host sends others (no error)
 	saved = _saved(doc, ["user"])
 	return bool(saved) and saved.user == user
 
@@ -249,41 +239,6 @@ def booking_permission(doc=None, ptype=None, user=None, **kwargs):
 			"Scheduler Booking Host", {"parent": doc.get("name"), "parenttype": "Scheduler Booking", "host": reach["me"]}
 		)
 	)
-
-
-# -- sdev's doctypes (T-11): DocType permissions decide; Hosts have no rights on them
-
-
-def integration_settings_query(user=None):
-	return ""
-
-
-def integration_settings_permission(doc=None, ptype=None, user=None, **kwargs):
-	return True
-
-
-def connection_query(user=None):
-	return ""
-
-
-def connection_permission(doc=None, ptype=None, user=None, **kwargs):
-	return True
-
-
-def job_query(user=None):
-	return ""
-
-
-def job_permission(doc=None, ptype=None, user=None, **kwargs):
-	return True
-
-
-def webhook_query(user=None):
-	return ""
-
-
-def webhook_permission(doc=None, ptype=None, user=None, **kwargs):
-	return True
 
 
 def has_app_permission() -> bool:

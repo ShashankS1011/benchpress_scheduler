@@ -6,6 +6,7 @@ Stub states are honest: every card is `not_configured` (plan §3.5), nothing eve
 import frappe
 from frappe.query_builder import Order
 from frappe.query_builder.functions import Count, Lower
+from frappe.rate_limiter import rate_limit
 
 from benchpress_scheduler.api._common import ADMIN_ROLE, HOST_ROLE, invalid, is_admin, is_system_manager, require_role, sched_error
 from benchpress_scheduler.engine import ratelimit
@@ -153,28 +154,34 @@ def _check_host_profile(scope: str):
 			invalid(frappe._("Set up your host profile first."), [])
 
 
-def _webhook_row(name: str) -> dict:
-	"""A subscription for the admin list. Never the secret."""
-	row = frappe.db.get_value(
-		"Scheduler Webhook",
-		name,
-		["name", "url", "scope", "team", "event_type", "is_active", "paused_reason", "failure_count"],
-		as_dict=True,
-	)
-	events = frappe.get_all(
-		"Scheduler Webhook Event", filters={"parent": name, "parenttype": "Scheduler Webhook"}, pluck="event", order_by="idx asc"
-	)
-	return {
-		"name": row.name,
-		"url": row.url,
-		"scope": row.scope,
-		"team": row.team or "",
-		"event_type": row.event_type or "",
-		"events": events,
-		"is_active": 1 if row.is_active else 0,
-		"paused_reason": row.paused_reason or "",
-		"failure_count": row.failure_count or 0,
-	}
+WEBHOOK_FIELDS = ["name", "url", "scope", "team", "event_type", "is_active", "paused_reason", "failure_count"]
+
+
+def _webhook_rows(filters: dict | None = None) -> list[dict]:
+	"""Subscriptions for the admin list, oldest first, in two queries. Never the secret."""
+	rows = frappe.get_all("Scheduler Webhook", filters=filters, fields=WEBHOOK_FIELDS, order_by="creation asc")
+	events: dict[str, list[str]] = {row.name: [] for row in rows}
+	for row in frappe.get_all(
+		"Scheduler Webhook Event",
+		filters={"parent": ("in", list(events) or [""]), "parenttype": "Scheduler Webhook"},
+		fields=["parent", "event"],
+		order_by="idx asc",
+	):
+		events[row.parent].append(row.event)
+	return [
+		{
+			"name": row.name,
+			"url": row.url,
+			"scope": row.scope,
+			"team": row.team or "",
+			"event_type": row.event_type or "",
+			"events": events[row.name],
+			"is_active": 1 if row.is_active else 0,
+			"paused_reason": row.paused_reason or "",
+			"failure_count": row.failure_count or 0,
+		}
+		for row in rows
+	]
 
 
 def _get_webhook(name):
@@ -290,11 +297,11 @@ def get_location_options():
 
 
 @frappe.whitelist(methods=["POST"])
+@rate_limit(limit=ratelimit.scaled(20), seconds=60, ip_based=False, user_based=True)
 def save_google_client(client_id: str, client_secret: str):
 	"""Store the Google client in Frappe's Google Settings and the Gmail Connected App. Never returns the secret.
 	System Manager only (Benchpress staff): a Scheduler Admin must not swap the client every host consents to."""
 	require_role("System Manager")
-	ratelimit.hit("save_google_client", frappe.session.user, 20, 60)
 	if not isinstance(client_id, str) or not client_id.strip() or len(client_id.strip()) > 200:
 		invalid(frappe._("Enter the client ID."), ["client_id"])
 	client_secret = client_secret.strip() if isinstance(client_secret, str) else ""
@@ -305,11 +312,11 @@ def save_google_client(client_id: str, client_secret: str):
 
 
 @frappe.whitelist(methods=["POST"])
+@rate_limit(limit=ratelimit.scaled(20), seconds=60, ip_based=False, user_based=True)
 def save_zoho_client(dc: str, client_id: str, client_secret: str):
 	"""Store the Zoho client (data centre, id, secret). The answer is the card: it never holds the secret.
 	System Manager only (Benchpress staff), like the Google client."""
 	require_role("System Manager")
-	ratelimit.hit("save_zoho_client", frappe.session.user, 20, 60)
 	if not isinstance(dc, str) or dc.strip().lower() not in zoho_oauth.DCS:
 		invalid(frappe._("Choose a data centre."), ["dc"])
 	if not isinstance(client_id, str) or not client_id.strip() or len(client_id.strip()) > 200:
@@ -362,19 +369,20 @@ def save_crm_settings(settings: dict):
 
 
 @frappe.whitelist(methods=["POST"])
+@rate_limit(limit=ratelimit.scaled(20), seconds=600, ip_based=False, user_based=True)
 def begin_oauth(provider: str, scope: str):
-	"""``{url}`` to send the browser to. The state is 32 random bytes kept 10 minutes, single use, bound to the caller."""
+	"""``{url}`` to send the browser to. Google: Frappe's Connected App flow, its state kept in the caller's Token Cache.
+	Zoho: the state is 32 random bytes kept 10 minutes, single use, bound to the caller."""
 	require_role()
 	user = frappe.session.user
 	_check_provider_scope(provider, scope)
-	ratelimit.hit("begin_oauth", user, 20, 600)
 	if provider == "google":
 		if scope != "host":
 			invalid(frappe._("Google connects per host."), ["scope"])
 		if not state.google_client_configured():
 			sched_error("NOT_CONFIGURED", frappe._("Google is not set up for this workspace yet. Ask an admin."))
 		_check_google_host()
-		return {"url": google.authorize_url(google.new_state(user))}
+		return {"url": google.begin(user)}
 	_check_host_profile(scope)
 	if not state.zoho_client_configured():
 		sched_error("NOT_CONFIGURED", frappe._("Zoho is not set up for this workspace yet. Ask an admin."))
@@ -502,17 +510,17 @@ def get_mail_state():
 
 
 @frappe.whitelist(methods=["POST"])
+@rate_limit(limit=ratelimit.scaled(20), seconds=600, ip_based=False, user_based=True)
 def begin_gmail_connect():
 	require_role()
-	ratelimit.hit("begin_gmail_connect", frappe.session.user, 20, 600)
 	return {"url": _gmail_call(gmail.begin)}
 
 
 @frappe.whitelist(methods=["POST"])
+@rate_limit(limit=ratelimit.scaled(20), seconds=600, ip_based=False, user_based=True)
 def finish_gmail_connect():
 	"""No input: the address comes from Gmail, never from the caller."""
 	require_role()
-	ratelimit.hit("finish_gmail_connect", frappe.session.user, 20, 600)
 	return _gmail_call(gmail.finish)
 
 
@@ -589,10 +597,10 @@ def list_jobs(booking_uid: str = "", provider: str = "", status: str = "", page:
 
 
 @frappe.whitelist(methods=["POST"])
+@rate_limit(limit=ratelimit.scaled(60), seconds=60, ip_based=False, user_based=True)
 def retry_job(name: str):
 	"""Put a Failed, Dead or Skipped job back in the queue; a worker runs it within a moment. Returns the row."""
 	require_role(ADMIN_ROLE)
-	ratelimit.hit("retry_job", frappe.session.user, 60, 60)
 	if not isinstance(name, str) or not frappe.db.exists("Scheduler Job", name):
 		sched_error("NOT_FOUND", frappe._("Job not found."))
 	if not outbox.retry(name)["queued"]:
@@ -604,8 +612,7 @@ def retry_job(name: str):
 @frappe.whitelist(methods=["GET"])
 def list_webhooks():
 	require_role(ADMIN_ROLE)
-	names = frappe.get_all("Scheduler Webhook", order_by="creation asc", pluck="name")
-	return [_webhook_row(n) for n in names]
+	return _webhook_rows()
 
 
 @frappe.whitelist(methods=["POST"])
@@ -635,7 +642,7 @@ def save_webhook(webhook: dict):
 		secret = webhooks.new_secret()
 		doc.secret = secret
 	store.save_doc(doc, insert=not name)
-	out = {"webhook": _webhook_row(doc.name)}
+	out = {"webhook": _webhook_rows({"name": doc.name})[0]}
 	if secret:
 		out["secret"] = secret
 	return out
@@ -656,12 +663,11 @@ def delete_webhook(name: str):
 	require_role(ADMIN_ROLE)
 	_get_webhook(name)
 	store.delete_webhook(name)
-	return {"ok": True}
 
 
 @frappe.whitelist(methods=["POST"])
+@rate_limit(limit=ratelimit.scaled(20), seconds=60, ip_based=False, user_based=True)
 def send_test_webhook(name: str):
 	require_role(ADMIN_ROLE)
 	_get_webhook(name)
-	ratelimit.hit("send_test_webhook", frappe.session.user, 20, 60)
 	return webhooks.send_test(name)

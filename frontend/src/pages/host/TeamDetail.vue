@@ -8,6 +8,7 @@
 // "You are not in this team" (`team-forbidden`). No success toast: the page shows the saved values (section 10).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import TeamCounts from '@/components/host/TeamCounts.vue'
 import {
@@ -28,13 +29,45 @@ import {
   failureState,
   type UiDataStatus,
 } from '@/components/ui'
-import { api } from '@/api'
 import { __ } from '@/i18n'
 import { errorMessage } from '@/lib/errors'
+import { useHostSearch } from '@/lib/hostSearch'
+import { getMyHost } from '@/lib/myHost'
 import { isAdmin } from '@/stores/session'
 
 interface Member { host: string; display_name: string; is_manager: number }
 interface Team { name: string; title: string; slug: string; description?: string; can_manage?: boolean; members: Member[] }
+/** A Scheduler Team as frappe.client answers it. */
+interface TeamDoc { name: string; title: string; slug: string; description?: string | null; members?: { host: string; is_manager: number }[] }
+
+const TEAM = 'Scheduler Team'
+const getTeam = createResource<TeamDoc>({ url: 'frappe.client.get', method: 'GET' })
+const setValue = createResource<TeamDoc>({ url: 'frappe.client.set_value' })
+const hostNames = createResource<{ name: string; display_name: string }[]>({ url: 'frappe.client.get_list', method: 'GET' })
+/** Display names of the hosts seen so far (members, and hosts added in the editor). */
+const names = new Map<string, string>()
+
+async function readNames(hosts: string[]) {
+  const missing = hosts.filter((host) => !names.has(host))
+  if (!missing.length) return
+  const rows = await hostNames.fetch({ doctype: 'Scheduler Host', fields: ['name', 'display_name'], filters: { name: ['in', missing] }, limit_page_length: missing.length })
+  for (const row of rows || []) names.set(row.name, row.display_name)
+}
+/** The screen's team: members with their names, and whether the signed-in person may edit it (a manager or an admin). */
+async function teamFrom(doc: TeamDoc | null): Promise<Team> {
+  if (!doc) throw Object.assign(new Error(__('Not found.')), { status: 404 })
+  const rows = doc.members || []
+  await readNames(rows.map((m) => m.host))
+  const me = await getMyHost().catch(() => null)
+  return {
+    name: doc.name,
+    title: doc.title,
+    slug: doc.slug,
+    description: doc.description || '',
+    can_manage: isAdmin() || rows.some((m) => !!me && m.host === me && !!m.is_manager),
+    members: rows.map((m) => ({ host: m.host, display_name: names.get(m.host) || '', is_manager: m.is_manager ? 1 : 0 })),
+  }
+}
 
 const route = useRoute()
 const name = computed(() => String(route.params.name || ''))
@@ -56,7 +89,7 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    team.value = await api.get<Team>('host.get_team', { name: name.value })
+    team.value = await teamFrom(await getTeam.fetch({ doctype: TEAM, name: name.value }))
   } catch (e) {
     error.value = e
     team.value = null
@@ -72,7 +105,8 @@ const saveError = ref<unknown>(null)
 const saveFailed = ref('')
 const form = ref<{ title: string; description: string; members: Member[] }>({ title: '', description: '', members: [] })
 const added = ref<Set<string>>(new Set())
-const picker = ref<{ label: string; value: string }[]>([])
+// hosts found by name as the admin types (a workspace can have a thousand), never the members already listed
+const hostSearch = useHostSearch({ exclude: () => form.value.members.map((m) => m.host) })
 const addHost = ref<string | number | null>(null)
 
 async function openEdit() {
@@ -87,22 +121,17 @@ async function openEdit() {
   addHost.value = null
   added.value = new Set()
   editing.value = true
-  if (!canEditMembers) return
-  try {
-    const hosts = await api.get<{ name: string; display_name: string }[]>('host.list_hosts_for_picker', {})
-    picker.value = (hosts || []).map((h) => ({ label: h.display_name || h.name, value: h.name }))
-  } catch {
-    picker.value = []
-  }
+  if (canEditMembers) hostSearch.refresh()
 }
 
-const addable = computed(() => picker.value.filter((h) => !form.value.members.some((m) => m.host === h.value)))
 watch(addHost, (v) => {
   if (!v) return
-  const h = picker.value.find((p) => p.value === v)
-  form.value.members.push({ host: String(v), display_name: h?.label || String(v), is_manager: 0 })
+  const h = hostSearch.found.value.find((p) => p.name === v)
+  if (h) names.set(h.name, h.display_name)
+  form.value.members.push({ host: String(v), display_name: h?.display_name || String(v), is_manager: 0 })
   added.value = new Set([...added.value, String(v)])
   addHost.value = null
+  hostSearch.refresh()
 })
 function dropAdded(host: string) {
   form.value.members = form.value.members.filter((m) => m.host !== host)
@@ -116,14 +145,12 @@ async function save() {
   saveError.value = null
   saveFailed.value = ''
   try {
-    team.value = await api.post<Team>('host.save_team', {
-      team: {
-        name: name.value,
-        title: form.value.title.trim(),
-        description: form.value.description,
-        ...(canEditMembers ? { members: form.value.members.map((m) => ({ host: m.host, is_manager: m.is_manager ? 1 : 0 })) } : {}),
-      },
-    })
+    const values = {
+      title: form.value.title.trim(),
+      description: form.value.description,
+      ...(canEditMembers ? { members: form.value.members.map((m) => ({ host: m.host, is_manager: m.is_manager ? 1 : 0 })) } : {}),
+    }
+    team.value = await teamFrom(await setValue.submit({ doctype: TEAM, name: name.value, fieldname: values }))
     editing.value = false
     counts.value?.reload()
   } catch (e: any) {
@@ -149,12 +176,8 @@ async function removeMember() {
   removeBusy.value = true
   removeError.value = ''
   try {
-    team.value = await api.post<Team>('host.save_team', {
-      team: {
-        name: name.value,
-        members: team.value.members.filter((m) => m.host !== gone).map((m) => ({ host: m.host, is_manager: m.is_manager ? 1 : 0 })),
-      },
-    })
+    const members = team.value.members.filter((m) => m.host !== gone).map((m) => ({ host: m.host, is_manager: m.is_manager ? 1 : 0 }))
+    team.value = await teamFrom(await setValue.submit({ doctype: TEAM, name: name.value, fieldname: { members } }))
     removing.value = null
     counts.value?.reload()
   } catch (e) {
@@ -295,13 +318,13 @@ watch(name, load)
           </li>
         </ul>
         <UiCombobox
-          v-if="addable.length"
           v-model="addHost"
-          :options="addable"
+          :options="hostSearch.options()"
           :label="__('Add a member')"
           :placeholder="__('Type a name')"
           class="mt-3"
           data-testid="team-add-member"
+          @search="hostSearch.search"
         />
       </div>
       <p v-if="saveFailed" role="alert" class="text-sm font-medium text-danger" data-testid="team-save-error">{{ saveFailed }}</p>

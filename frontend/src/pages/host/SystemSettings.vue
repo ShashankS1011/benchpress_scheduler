@@ -50,7 +50,6 @@ interface System {
   turnstile_site_key: string
   has_turnstile_secret: boolean
   bot_check_on: boolean
-  allow_signup: boolean
   show_product_page: boolean
 }
 interface Admin {
@@ -79,6 +78,13 @@ const hostRows = createListResource<{ user: string }>({ doctype: 'Scheduler Host
 const userValue = createResource<{ name?: string; enabled?: number }>({ url: 'frappe.client.get_value' })
 const addRole = createResource({ url: 'frappe.core.doctype.user.user.bulk_add_roles' })
 const removeRole = createResource({ url: 'frappe.core.doctype.user.user.bulk_remove_roles' })
+// A new address is invited like a host (People): Frappe's User Invitation, sent at once, the role given on accepting
+const inviteByEmail = createResource<{
+  invited_emails?: string[]
+  pending_invite_emails?: string[]
+  accepted_invite_emails?: string[]
+  disabled_user_emails?: string[]
+}>({ url: 'frappe.core.api.user_invitation.invite_by_email' })
 
 const data = ref<System | null>(null)
 /** Website Settings is Frappe's Website Manager's: the switches show only to someone who may change it. */
@@ -112,11 +118,11 @@ function settingsFrom(settings: SettingsDoc | null) {
 }
 function websiteFrom(website: WebsiteDoc | null) {
   homePage.value = website?.home_page || ''
-  return { allow_signup: !Number(website?.disable_signup ?? 1), show_product_page: isProductPage(website?.home_page) }
+  return { show_product_page: isProductPage(website?.home_page) }
 }
 
 function fill() {
-  data.value = { allow_signup: false, show_product_page: false, ...data.value, ...settingsFrom(settingsDoc.doc) }
+  data.value = { show_product_page: false, ...data.value, ...settingsFrom(settingsDoc.doc) }
   const system = data.value
   form.value = {
     jitsi_base_url: system.jitsi_base_url,
@@ -214,20 +220,17 @@ const secretHelp = computed(() =>
     .join(' '),
 )
 
-type SwitchKey = 'allow_signup' | 'show_product_page'
-const switching = ref<SwitchKey | ''>('')
+const switching = ref(false)
 const switchNote = ref('')
 const switchError = ref('')
 const siteAddress = window.location.host
-async function flip(key: SwitchKey, value: boolean) {
+async function flipProductPage(value: boolean) {
   if (!data.value) return
   switchNote.value = ''
   switchError.value = ''
-  let changes: Record<string, unknown> | null
-  if (key === 'allow_signup') changes = { disable_signup: value ? 0 : 1 }
   // off clears only our page: a home page someone else set stays
-  else changes = value ? { home_page: PRODUCT_PAGE } : isProductPage(homePage.value) ? { home_page: '' } : null
-  switching.value = key
+  const changes = value ? { home_page: PRODUCT_PAGE } : isProductPage(homePage.value) ? { home_page: '' } : null
+  switching.value = true
   try {
     if (changes) await websiteDoc.setValue.submit(changes)
     data.value = { ...data.value, ...websiteFrom(websiteDoc.doc) }
@@ -235,7 +238,7 @@ async function flip(key: SwitchKey, value: boolean) {
   } catch (error) {
     switchError.value = errorMessage(error)
   } finally {
-    switching.value = ''
+    switching.value = false
   }
 }
 
@@ -267,6 +270,24 @@ async function checkNewAdmin(address: string, name: string): Promise<NewAdminChe
   return { user: null }
 }
 
+/** Why the invitation was not sent, or '' when it went out. Frappe sends it at once, so it needs outgoing email. */
+async function inviteAdmin(address: string, name: string): Promise<string> {
+  const health = await api.get<{ email_ready: boolean }>('admin.get_health')
+  if (!health?.email_ready) return __('Outgoing email is not set up yet, so no invitation can be sent. Set up the email account in Settings › Email first.')
+  const r = await inviteByEmail.submit({
+    emails: address,
+    roles: [ADMIN_ROLE],
+    redirect_to_path: '/scheduler',
+    app_name: 'benchpress_scheduler',
+    host_full_name: name,
+  })
+  if (r?.invited_emails?.includes(address)) return ''
+  if (r?.pending_invite_emails?.includes(address)) return __('This address already has an invitation waiting.')
+  if (r?.accepted_invite_emails?.includes(address)) return __('This address already accepted an invitation.')
+  if (r?.disabled_user_emails?.includes(address)) return __('This account is turned off. Turn it on first.')
+  return __('{0} was not invited.', [address])
+}
+
 async function addAdmin() {
   addErrors.value = {}
   addNote.value = ''
@@ -279,22 +300,18 @@ async function addAdmin() {
       addErrors.value = checked.errors
       return
     }
-    let welcome: boolean | null = null
     if (checked.user) {
       await addRole.submit({ users: [checked.user.name], roles: [ADMIN_ROLE] })
+      admins.value = await fetchAdmins()
+      addNote.value = __('{0} is now a Scheduler Admin.', [address])
     } else {
-      // Frappe sends the set-password email itself; whether it can is what get_health already says
-      const health = await api.get<{ email_ready: boolean }>('admin.get_health')
-      await adminUsers.insert.submit({ email: address, first_name: name, enabled: 1, send_welcome_email: 1, roles: [{ role: ADMIN_ROLE }] })
-      welcome = !!health?.email_ready
+      const refused = await inviteAdmin(address, name)
+      if (refused) {
+        addErrors.value = { email: refused }
+        return
+      }
+      addNote.value = __('{0} is invited as a Scheduler Admin. They become one when they accept the email invitation.', [address])
     }
-    admins.value = await fetchAdmins()
-    addNote.value =
-      welcome === null
-        ? __('{0} is now a Scheduler Admin.', [address])
-        : welcome
-          ? __('{0} is now a Scheduler Admin and gets an email to set a password.', [address])
-          : __('{0} is now a Scheduler Admin. No email could be sent: set up email first, then they can use Forgot password on the sign-in page.', [address])
     newEmail.value = ''
     newName.value = ''
   } catch (error) {
@@ -416,26 +433,18 @@ const removeOpen = computed({
           </div>
         </UiForm>
 
-        <UiPanel :title="__('Sign-in and the site address')" data-testid="access-panel">
+        <UiPanel :title="__('Site address')" data-testid="access-panel">
           <p v-if="!canChangeWebsite" class="text-sm text-ink-2" data-testid="access-who">
-            {{ __('Only someone with the Website Manager role can change who may create an account and what the site address shows.') }}
+            {{ __('Only someone with the Website Manager role can change what the site address shows.') }}
           </p>
           <div v-else class="grid gap-5">
             <UiSwitch
-              :model-value="!!data?.allow_signup"
-              :disabled="!!switching"
-              :label="__('Allow people to create an account')"
-              :help="__('People can then create an account on the sign-in page with their email. A new account cannot open Scheduler: it sees a page that says a Scheduler admin in the workspace gives access. Off: people join only by invite.')"
-              data-testid="sw-signup"
-              @update:model-value="(on: boolean) => flip('allow_signup', on)"
-            />
-            <UiSwitch
               :model-value="!!data?.show_product_page"
-              :disabled="!!switching"
+              :disabled="switching"
               :label="__('Show the product page at the site address')"
               :help="__('Visitors who are not signed in then see the Benchpress Scheduler product page at {0}, with a Sign in link. Off: they see the sign-in page. Signed-in people always open Scheduler.', [siteAddress])"
               data-testid="sw-product"
-              @update:model-value="(on: boolean) => flip('show_product_page', on)"
+              @update:model-value="flipProductPage"
             />
             <p class="text-sm text-ink-2" :class="switchNote ? '' : 'sr-only'" role="status" data-testid="switch-saved">{{ switchNote }}</p>
             <p v-if="switchError" role="alert" class="text-sm font-medium text-danger" data-testid="switch-error">{{ switchError }}</p>

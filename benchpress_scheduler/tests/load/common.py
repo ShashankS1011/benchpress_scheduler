@@ -292,7 +292,7 @@ def exact_counts() -> dict:
 	for t in (
 		"Scheduler Booking",
 		"Scheduler Booking Host",
-		"Scheduler Booking History",
+		"Version",
 		"Scheduler Booking Reminder",
 		"Scheduler Job",
 		"Scheduler Host",

@@ -774,7 +774,7 @@ def _backlog(kind: str, n: int) -> list[str]:
 	now = utcnow()
 	hosts = frappe.get_all("Scheduler Host", filters={"slug": ("like", f"{PREFIX}-h%")}, pluck="name")
 	evs = {h: e for h, e in frappe.db.sql("select host, name from `tabScheduler Event Type` where kind = 'One-on-one' and owner_kind = 'Host'")}
-	b, hr, y = [], [], []
+	b, hr = [], []
 	names = []
 	for i in range(n):
 		h = rnd.choice(hosts)
@@ -793,11 +793,9 @@ def _backlog(kind: str, n: int) -> list[str]:
 			 None, None, None, expires, 0, 0, "Jitsi", "", "https://meet.jit.si/lt-backlog", "Ready", None)
 		)  # fmt: skip
 		hr.append((f"{uid[3:19]}h0", created, created, "Administrator", "Guest", 0, 1, uid, gen.BOOKING, "hosts", h, "Organizer", f"{h}|{stamp}", start, "", ""))
-		y.append((f"{uid[3:19]}y0", created, created, "Administrator", "Guest", 0, 1, uid, gen.BOOKING, "history", created, "invitee", "created", None, start, ""))
 		names.append(uid)
 	frappe.db.bulk_insert(gen.BOOKING, gen.BOOKING_FIELDS, b, chunk_size=2500)
 	frappe.db.bulk_insert(gen.BH, gen.BH_FIELDS, hr, chunk_size=5000)
-	frappe.db.bulk_insert(gen.HIST, gen.HIST_FIELDS, y, chunk_size=5000)
 	frappe.db.commit()  # nosemgrep
 	return names
 
@@ -867,7 +865,7 @@ def sec_jobs(fx, repeat=10, **kw) -> dict:
 	# the every-minute sweep (enqueue is off in this process)
 	out["sweep"] = _strip(measure("sweep", jtasks.sweep, repeat=max(3, repeat // 2), explain_top=2))
 	# what the daily purge would remove (the purge itself: purge_run)
-	days = frappe.db.get_single_value("Scheduler Settings", "log_retention_days") or 7
+	days = (frappe.db.get_value("Logs To Clear", {"parent": "Log Settings", "ref_doctype": "Scheduler Job"}, "days") or 7)
 	cutoff = utcnow() - timedelta(days=int(days))
 	out["purge.eligible_rows"] = frappe.db.count(gen.JOB, {"status": ("in", ["Sent", "Skipped", "Dead", "Failed"]), "modified": ("<", cutoff)})
 	q = (
@@ -886,7 +884,7 @@ def purge_run(label: str = "small") -> dict:
 	from benchpress_scheduler.benchpress_scheduler.doctype.scheduler_job import scheduler_job
 
 	before = frappe.db.count(gen.JOB)
-	days = frappe.db.get_single_value("Scheduler Settings", "log_retention_days") or 7
+	days = (frappe.db.get_value("Logs To Clear", {"parent": "Log Settings", "ref_doctype": "Scheduler Job"}, "days") or 7)
 	cutoff = utcnow() - timedelta(days=int(days))
 	eligible = frappe.db.count(gen.JOB, {"status": ("in", ["Sent", "Skipped", "Dead", "Failed"]), "modified": ("<", cutoff)})
 	watch = Watch(ping_every=1)

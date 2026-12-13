@@ -94,27 +94,46 @@ describe('Settings > System', () => {
     expect(wrapper.get('[data-testid=bot-check-state]').text()).toBe('Off')
   })
 
-  it('lists the admins, adds a new address as a User with the welcome mail and an existing account with bulk_add_roles', async () => {
+  it('lists the admins, invites a new address with a User Invitation and adds an existing account with bulk_add_roles', async () => {
     answer()
     const wrapper = await show()
     expect(wrapper.get('[data-testid=admins-list]').text()).toContain('Arjun Rao')
     get.mockResolvedValueOnce({ email_ready: true })
-    insert.mockResolvedValueOnce({ name: 'nina@example.com' })
-    const nina = { name: 'nina@example.com', full_name: 'Nina Park', email: 'nina@example.com', last_login: null }
-    answer({ users: [ARJUN, nina] })
+    const answered = method.getMockImplementation()!
+    method.mockImplementation((url: string, params: unknown) =>
+      url === 'frappe.core.api.user_invitation.invite_by_email' ? Promise.resolve({ invited_emails: ['nina@example.com'] }) : answered(url, params),
+    )
     await wrapper.get('[data-testid=admin-add-email]').setValue('Nina@Example.com')
     await wrapper.get('[data-testid=admin-add-name]').setValue('Nina Park')
     await wrapper.get('[data-testid=admin-add-form]').trigger('submit')
     await flushPromises()
-    expect(insert).toHaveBeenCalledWith('User', { email: 'nina@example.com', first_name: 'Nina Park', enabled: 1, send_welcome_email: 1, roles: [{ role: 'Scheduler Admin' }] })
-    expect(wrapper.get('[data-testid=admin-added]').text()).toContain('gets an email to set a password')
-    expect(wrapper.get('[data-testid=admins-list]').text()).toContain('Not signed in yet')
-    answer({ users: [ARJUN, nina], existing: { name: 'omar@example.com', enabled: 1 } })
+    expect(insert).not.toHaveBeenCalled()
+    expect(method).toHaveBeenCalledWith('frappe.core.api.user_invitation.invite_by_email', {
+      emails: 'nina@example.com',
+      roles: ['Scheduler Admin'],
+      redirect_to_path: '/scheduler',
+      app_name: 'benchpress_scheduler',
+      host_full_name: 'Nina Park',
+    })
+    expect(wrapper.get('[data-testid=admin-added]').text()).toBe('nina@example.com is invited as a Scheduler Admin. They become one when they accept the email invitation.')
+    answer({ existing: { name: 'omar@example.com', enabled: 1 } })
     await wrapper.get('[data-testid=admin-add-email]').setValue('omar@example.com')
     await wrapper.get('[data-testid=admin-add-form]').trigger('submit')
     await flushPromises()
     expect(method).toHaveBeenCalledWith('frappe.core.doctype.user.user.bulk_add_roles', { users: ['omar@example.com'], roles: ['Scheduler Admin'] })
     expect(wrapper.get('[data-testid=admin-added]').text()).toBe('omar@example.com is now a Scheduler Admin.')
+  })
+
+  it('invites no one while outgoing email is not set up', async () => {
+    answer()
+    const wrapper = await show()
+    get.mockResolvedValueOnce({ email_ready: false })
+    await wrapper.get('[data-testid=admin-add-email]').setValue('nina@example.com')
+    await wrapper.get('[data-testid=admin-add-name]').setValue('Nina Park')
+    await wrapper.get('[data-testid=admin-add-form]').trigger('submit')
+    await flushPromises()
+    expect(method).not.toHaveBeenCalledWith('frappe.core.api.user_invitation.invite_by_email', expect.anything())
+    expect(wrapper.text()).toContain('Outgoing email is not set up yet, so no invitation can be sent.')
   })
 
   it('removes the role with bulk_remove_roles', async () => {
@@ -138,28 +157,23 @@ describe('Settings > System', () => {
   })
 })
 
-describe('Settings > System: sign-in and the site address', () => {
+describe('Settings > System: the site address', () => {
   beforeEach(() => {
     for (const mock of [get, method, list, insert, getDoc, setDoc]) mock.mockReset()
   })
 
-  it('each switch saves only its own Website Settings field and shows the saved state', async () => {
+  it('the product page switch saves only home_page; account creation moved to Settings > Sign-in', async () => {
     answer()
     const wrapper = await show()
-    expect(wrapper.get('[data-testid=sw-signup]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.get('[data-testid=access-panel]').text()).toContain('Site address')
+    expect(wrapper.find('[data-testid=sw-signup]').exists()).toBe(false)
     expect(wrapper.get('[data-testid=sw-product]').attributes('aria-checked')).toBe('false')
-    expect(wrapper.text()).toContain('A new account cannot open Scheduler')
-    setDoc.mockResolvedValueOnce({ disable_signup: 0, home_page: '' })
-    await wrapper.get('[data-testid=sw-signup]').trigger('click')
-    await flushPromises()
-    expect(setDoc).toHaveBeenCalledWith('Website Settings', { disable_signup: 0 })
-    expect(wrapper.get('[data-testid=sw-signup]').attributes('aria-checked')).toBe('true')
-    expect(wrapper.get('[data-testid=switch-saved]').text()).toBe('Saved')
-    setDoc.mockResolvedValueOnce({ disable_signup: 0, home_page: 'product' })
+    setDoc.mockResolvedValueOnce({ disable_signup: 1, home_page: 'product' })
     await wrapper.get('[data-testid=sw-product]').trigger('click')
     await flushPromises()
-    expect(setDoc).toHaveBeenLastCalledWith('Website Settings', { home_page: 'product' })
+    expect(setDoc).toHaveBeenCalledWith('Website Settings', { home_page: 'product' })
     expect(wrapper.get('[data-testid=sw-product]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-testid=switch-saved]').text()).toBe('Saved')
     expect((wrapper.get('[data-testid=f-turnstile-site]').element as HTMLInputElement).value).toBe('0x4FAKE')
   })
 
@@ -168,7 +182,7 @@ describe('Settings > System: sign-in and the site address', () => {
     const wrapper = await show()
     expect(method).toHaveBeenCalledWith('frappe.client.has_permission', { doctype: 'Website Settings', docname: 'Website Settings', perm_type: 'write' })
     expect(getDoc).not.toHaveBeenCalledWith('Website Settings')
-    expect(wrapper.find('[data-testid=sw-signup]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=sw-product]').exists()).toBe(false)
     expect(wrapper.get('[data-testid=access-who]').text()).toContain('Website Manager role')
   })
 })

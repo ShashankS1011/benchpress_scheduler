@@ -16,7 +16,7 @@ export interface RuleEventTypeRef {
   kind?: string
   is_active?: number | boolean
 }
-/** One row of admin.list_assignment_rules (also the answer of save and set_enabled). */
+/** One row of admin.list_assignment_rules. */
 export interface RuleRow {
   name: string
   title: string
@@ -245,21 +245,21 @@ export function errorKeysInOrder(errors: Record<string, string>): string[] {
     .sort((a, b) => rank(a) - rank(b))
 }
 
-/** The body of admin.save_assignment_rule. */
+/** The Scheduler Assignment Rule fields the dialog sets, saved through frappe.client: the child tables in order
+ * (the hosts' order is the turn order), one answer per line. */
 export function payload(opts: RuleOptions | null | undefined, form: RuleForm, rule?: RuleRow | null): Record<string, unknown> {
   const q = pickedQuestion(opts, form, rule)
-  const body: Record<string, unknown> = {
+  const answers = q ? (isChoice(q) ? [...form.answer_values] : answerLines(form.answers_text)) : []
+  return {
     title: form.title.trim(),
     rule: form.rule,
     priority: form.priority,
-    event_types: [...form.event_types],
+    event_types: form.event_types.map((event_type) => ({ event_type })),
     question_key: q ? q.key : '',
-    answer_values: q ? (isChoice(q) ? [...form.answer_values] : answerLines(form.answers_text)) : [],
-    days: WEEKDAYS.filter((d) => form.days.includes(d)),
-    hosts: form.hosts.map((h) => h.host),
+    answer_values: answers.join('\n'),
+    days: WEEKDAYS.filter((d) => form.days.includes(d)).map((day) => ({ day })),
+    hosts: form.hosts.map((h) => ({ host: h.host })),
   }
-  if (form.name) body.name = form.name
-  return body
 }
 
 // ---- Teams (Option C: team first) ----

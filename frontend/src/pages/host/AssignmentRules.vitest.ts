@@ -11,6 +11,8 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 const get = vi.fn()
 const post = vi.fn()
 vi.mock('@/api', () => ({ api: { get: (...a: any[]) => get(...a), post: (...a: any[]) => post(...a) }, ApiError: class extends Error {} }))
+// frappe.client goes through frappe-ui's createResource; its calls land in the same `post` mock, by method
+vi.mock('frappe-ui', () => ({ createResource: (o: { url: string }) => ({ submit: (p: unknown) => post(o.url, p) }) }))
 import AssignmentRules from './AssignmentRules.vue'
 import { connection } from '@/stores/ui'
 
@@ -201,7 +203,7 @@ describe('Assignment rules', () => {
     post.mockRejectedValue(fail(417, { code: 'INVALID', data: { fields: { event_types: 'Support call is not a round robin event type any more. Remove it.' } } }))
     tid('rule-enabled')!.click()
     await flushPromises()
-    expect(post).toHaveBeenCalledWith('admin.set_assignment_rule_enabled', { name: 'R1', enabled: true })
+    expect(post).toHaveBeenCalledWith('frappe.client.set_value', { doctype: 'Scheduler Assignment Rule', name: 'R1', fieldname: 'disabled', value: 0 })
     expect(tid('rule-enabled')?.getAttribute('data-state')).toBe('unchecked')
     expect(tid('rule-row-error')?.textContent).toBe('Not changed. Support call is not a round robin event type any more. Remove it.')
     post.mockReset().mockResolvedValue(rule({ enabled: 1 }))
@@ -226,7 +228,7 @@ describe('Assignment rules', () => {
     post.mockResolvedValue({ ok: true })
     tid('rule-delete-confirm')!.click()
     await flushPromises()
-    expect(post).toHaveBeenLastCalledWith('admin.delete_assignment_rule', { name: 'R1' })
+    expect(post).toHaveBeenLastCalledWith('frappe.client.delete', { doctype: 'Scheduler Assignment Rule', name: 'R1' })
     expect(tid('rule-row-R1')).toBeNull()
     expect(tid('rule-row-R2')).not.toBeNull()
   })

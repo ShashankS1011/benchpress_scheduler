@@ -89,12 +89,20 @@ async function send<T>({ method, url, args = {}, signal }: SendOptions): Promise
     data = null
   }
   if (!res.ok) throw new ApiError(res.status, data)
+  if (url.startsWith('/api/v2/')) return data?.data as T
   return (data?.docs ? data : data?.message) as T
 }
 
 export const api = {
   get: <T = any>(name: string, args?: Record<string, any>) => send<T>({ method: 'GET', url: PREFIX + name, args }),
   post: <T = any>(name: string, args?: Record<string, any>) => send<T>({ method: 'POST', url: PREFIX + name, args }),
+}
+
+/** A copy of a document that is not saved yet (REST v2 `/copy`): child rows lose their names, the parent keeps every
+ * field (no_copy ones too), so the caller drops what must not be copied before it inserts. */
+export function getDocumentCopy<T = Record<string, any>>(doctype: string, name: string): Promise<T> {
+  const url = `/api/v2/document/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}/copy`
+  return send<T>({ method: 'GET', url })
 }
 
 /**

@@ -1,11 +1,15 @@
-"""Google: client (Google Settings + Gmail Connected App), host Calendar OAuth, free/busy, events, Meet (plan 3.5, T-21).
+"""Google: client (Google Settings + two Connected Apps), host Calendar OAuth, free/busy, events, Meet (plan 3.5, T-21).
 
 * The client id and secret live in Frappe's ``Google Settings`` (written by ``save_client``, enable = 1). The same
-  client feeds the Connected App "Benchpress Scheduler Gmail" that T-23 uses for sending mail.
-* A host connects their own calendar with our own web flow. Scopes are the two least-privilege ones below; the
-  strings are copied from https://developers.google.com/workspace/calendar/api/auth (fetched 2026-12-04).
-* ``call`` is the one authorised request: it refreshes the access token, retries once after a 401 and turns
-  ``invalid_grant`` or a second 401 into ``Needs reauth``.
+  client feeds two Connected Apps: "Benchpress Scheduler Calendar" (the host's calendar) and "Benchpress Scheduler
+  Gmail" (T-23, sending mail).
+* A host connects their calendar through Frappe's Connected App flow: ``begin`` returns Frappe's consent URL,
+  Frappe's callback stores the tokens in the host's Token Cache, and ``api.oauth.connected_app_callback`` (which
+  wraps it) runs ``finish``. Scopes are the two least-privilege ones below; the strings are copied from
+  https://developers.google.com/workspace/calendar/api/auth (fetched 2026-12-04).
+* ``call`` is the one authorised request: the access token comes from ``app.get_active_token(user)`` (refreshed with a
+  timeout and a margin), a 401 is retried once with a forced refresh, and a refused grant or a second 401 becomes
+  ``Needs reauth`` (the host is told once).
 * ``GoogleCalendar`` is the CalendarAdapter (freeBusy, events insert/patch/delete). Events are inserted with
   ``sendUpdates=none`` (our .ics is the only invitation) and ``conferenceDataVersion=1``; a Google Meet booking adds
   a ``createRequest``. The event id is chosen by us (hash of booking and host), so a retry after a crash finds the
@@ -20,21 +24,17 @@ Variables that hold a secret, code, state or token carry ``token`` or ``secret``
 from __future__ import annotations
 
 import hashlib
-import json
-import re
-import secrets
 import time
 from datetime import datetime, timedelta, timezone
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 import frappe
-from frappe.utils import get_url
-from frappe.utils.password import get_decrypted_password
 
 from benchpress_scheduler.engine import booking as engine
-from benchpress_scheduler.engine.validation import utcnow
-from benchpress_scheduler.integrations import busy, locks, state
-from benchpress_scheduler.integrations.base import ProviderError, error_for_response, log_error_redacted, redact_text
+from benchpress_scheduler.engine.validation import get_json_field, utcnow
+from benchpress_scheduler.integrations import busy, locks, oauth_connection, state
+from benchpress_scheduler.integrations.base import ProviderError, error_for_response
+from benchpress_scheduler.integrations.oauth_connection import mark_verified, set_status
 
 CONNECTION = "Scheduler Connection"
 BOOKING = "Scheduler Booking"
@@ -42,11 +42,15 @@ SETTINGS = "Google Settings"
 CONNECTED_APP = "Connected App"
 CONNECTED_APP_PROVIDER_NAME = "Benchpress Scheduler Gmail"
 CONNECTED_APP_NAME = "benchpress-scheduler-gmail"  # fixed, so its callback URL is known before anyone connects
-CALLBACK_METHOD = "benchpress_scheduler.api.oauth.google_callback"
+CALENDAR_APP_PROVIDER_NAME = "Benchpress Scheduler Calendar"
+CALENDAR_APP_NAME = state.GOOGLE_CALENDAR_APP
+LABEL = "Google"
+CALENDAR_REFRESH_JOB = oauth_connection.TimedConnectedApp.refresh_job
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 API = "https://www.googleapis.com/calendar/v3"
 # Exact scope strings from https://developers.google.com/workspace/calendar/api/auth
 SCOPE_EVENTS = "https://www.googleapis.com/auth/calendar.events"
@@ -56,17 +60,14 @@ SCOPES = (SCOPE_EVENTS, SCOPE_FREEBUSY)
 # documents "The scope for IMAP, POP, and SMTP access is https://mail.google.com/"
 # (https://developers.google.com/workspace/gmail/imap/xoauth2-protocol). gmail.send only covers the Gmail API.
 GMAIL_SCOPE = "https://mail.google.com/"
+APPS = {CALENDAR_APP_NAME: (CALENDAR_APP_PROVIDER_NAME, SCOPES), CONNECTED_APP_NAME: (CONNECTED_APP_PROVIDER_NAME, (GMAIL_SCOPE,))}
 
-STATE_TTL_SECONDS = 600
-REFRESH_MARGIN = timedelta(seconds=90)
-VERIFIED_WRITE_EVERY = timedelta(seconds=60)
 MEET_TIMEOUT = timedelta(seconds=60)
 MEET_POLLS = 3
 MEET_POLL_SLEEP = 1.0
 LATE_DELAY = timedelta(minutes=2)
 LATE_MAX_ATTEMPTS = 3
 STALE_SECONDS = 3600
-_STATE_RE = re.compile(r"^[A-Za-z0-9_\-]{43}$")
 _RATE_REASONS = ("rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "backendError")
 
 
@@ -77,21 +78,21 @@ def _sleep(seconds: float) -> None:  # replaced in tests
 # --------------------------------------------------------------------------- client
 
 
-def redirect_uri() -> str:
-	return get_url(f"/api/method/{CALLBACK_METHOD}")
-
-
-def connected_app_callback_uri() -> str:
-	name = frappe.db.get_value(CONNECTED_APP, {"provider_name": CONNECTED_APP_PROVIDER_NAME}, "name") or CONNECTED_APP_NAME
-	return get_url(f"/api/method/frappe.integrations.doctype.connected_app.connected_app.callback/{name}")
+def connected_app_callback_uri(name: str) -> str:
+	return frappe.utils.get_url(f"/api/method/frappe.integrations.doctype.connected_app.connected_app.callback/{name}")
 
 
 def redirect_uris() -> list[str]:
-	return [redirect_uri(), connected_app_callback_uri()]
+	"""The addresses to register on the Google client: the calendar app's, then Gmail's."""
+	return [connected_app_callback_uri(CALENDAR_APP_NAME), connected_app_callback_uri(gmail_app_name())]
+
+
+def gmail_app_name() -> str:
+	return frappe.db.get_value(CONNECTED_APP, {"provider_name": CONNECTED_APP_PROVIDER_NAME}, "name") or CONNECTED_APP_NAME
 
 
 def get_client() -> dict:
-	"""``{client_id, client_secret}`` from Google Settings. The secret goes nowhere but the token call."""
+	"""``{client_id, client_secret}`` from Google Settings. The secret goes nowhere but the Connected Apps."""
 	doc = frappe.get_doc(SETTINGS)
 	return {
 		"client_id": (doc.client_id or "").strip(),
@@ -100,7 +101,7 @@ def get_client() -> dict:
 
 
 def save_client(client_id: str, client_secret: str) -> None:
-	"""Write Google Settings (enable = 1) and upsert the Gmail Connected App from the same client.
+	"""Write Google Settings (enable = 1) and upsert both Connected Apps from the same client.
 	The caller has checked the role. A changed client marks every Google connection ``Needs reauth``."""
 	doc = frappe.get_doc(SETTINGS)
 	changed = (doc.client_id or "") != client_id or (doc.get_password("client_secret", raise_exception=False) or "") != client_secret
@@ -109,35 +110,37 @@ def save_client(client_id: str, client_secret: str) -> None:
 	doc.client_secret = client_secret
 	doc.flags.ignore_permissions = True  # plan 8.2: Google Settings is System Manager only; Scheduler Admin was checked by the caller
 	doc.save()
-	_upsert_connected_app(client_id, client_secret)
+	save_connected_apps({"client_id": client_id, "client_secret": client_secret})
 	if changed:
-		for name in frappe.get_all(CONNECTION, filters={"provider": "Google"}, pluck="name"):
-			frappe.db.set_value(
-				CONNECTION, name, {"status": "Needs reauth", "status_reason": "The Google client settings changed. Connect again."}
-			)
-		from benchpress_scheduler.notify import connection
-
-		frappe.db.after_commit.add(connection.queue_check)  # R-06: every host is told once
+		oauth_connection.mark_provider_needs_reauth(LABEL, "The Google client settings changed. Connect again.")
 
 
-def _upsert_connected_app(client_id: str, client_secret: str) -> None:
-	name = frappe.db.get_value(CONNECTED_APP, {"provider_name": CONNECTED_APP_PROVIDER_NAME}, "name")
-	if name:
-		app = frappe.get_doc(CONNECTED_APP, name)
-	else:
-		app = frappe.new_doc(CONNECTED_APP)
-		app.name = CONNECTED_APP_NAME
-	app.provider_name = CONNECTED_APP_PROVIDER_NAME
-	app.client_id = client_id
-	app.client_secret = client_secret
-	app.authorization_uri = AUTH_URL
-	app.token_uri = TOKEN_URL
-	app.revocation_uri = REVOKE_URL
-	app.userinfo_uri = "https://openidconnect.googleapis.com/v1/userinfo"
-	app.set("scopes", [{"scope": GMAIL_SCOPE}])
+def save_connected_apps(client: dict) -> None:
+	for name in APPS:
+		save_connected_app(name, client)
+
+
+def save_connected_app(name: str, client: dict) -> None:
+	provider_name, scopes = APPS[name]
+	existing = frappe.db.get_value(CONNECTED_APP, {"provider_name": provider_name}, "name")
+	app = frappe.get_doc(CONNECTED_APP, existing) if existing else frappe.new_doc(CONNECTED_APP)
+	if not existing:
+		app.name = name
+	app.update(
+		{
+			"provider_name": provider_name,
+			"client_id": client["client_id"],
+			"client_secret": client["client_secret"],
+			"authorization_uri": AUTH_URL,
+			"token_uri": TOKEN_URL,
+			"revocation_uri": REVOKE_URL,
+			"userinfo_uri": USERINFO_URL,
+		}
+	)
+	app.set("scopes", [{"scope": scope} for scope in scopes])
 	app.set("query_parameters", [{"key": "access_type", "value": "offline"}, {"key": "prompt", "value": "consent"}])
 	app.flags.ignore_permissions = True  # plan 8.2: Connected App is System Manager only; role checked by the caller
-	if name:
+	if existing:
 		app.save()
 		return
 	# Connected App has hash naming; the import flag keeps the fixed name so the callback URL is predictable.
@@ -149,247 +152,86 @@ def _upsert_connected_app(client_id: str, client_secret: str) -> None:
 		frappe.flags.in_import = previous
 
 
-# --------------------------------------------------------------------------- state
-
-
-def _state_key(state_token: str) -> str:
-	return frappe.cache.make_key("sched_google_oauth_state:" + hashlib.sha256(state_token.encode()).hexdigest())
-
-
-def new_state(user: str) -> str:
-	state_token = secrets.token_urlsafe(32)
-	frappe.cache.set(  # nosemgrep: frappe-cache-breaks-multitenancy (key is made with make_key)
-		_state_key(state_token), json.dumps({"user": user, "provider": "google", "scope": "host"}), ex=STATE_TTL_SECONDS
-	)
-	return state_token
-
-
-def consume_state(state_token: str, user: str) -> dict | None:
-	"""The stored data when the state is known, unused, unexpired and bound to ``user``; the read deletes it."""
-	if not isinstance(state_token, str) or not _STATE_RE.match(state_token):
-		return None
-	key = _state_key(state_token)
-	raw = frappe.cache.get(key)
-	if not raw:
-		return None
+def calendar_app(force_refresh: bool = False) -> oauth_connection.TimedConnectedApp:
+	"""The calendar Connected App, made from Google Settings when missing (a site from before it existed)."""
 	try:
-		data = json.loads(raw)
-	except ValueError:
-		return None
-	if not isinstance(data, dict) or data.get("provider") != "google" or data.get("user") != user:
-		return None  # someone else's state is left alone
-	if not frappe.cache.getdel(key):  # the delete decides: only one caller can win
-		return None
-	return data
-
-
-def authorize_url(state_token: str) -> str:
-	client = get_client()
-	query = urlencode(
-		{
-			"client_id": client["client_id"],
-			"redirect_uri": redirect_uri(),
-			"response_type": "code",
-			"scope": " ".join(SCOPES),
-			"access_type": "offline",
-			"prompt": "consent",
-			"state": state_token,
-		}
-	)
-	return f"{AUTH_URL}?{query}"
-
-
-# --------------------------------------------------------------------------- http
-
-
-def _http(method, url, **kw):
-	from benchpress_scheduler.jobs import runner
-
-	return runner.http(method, url, **kw)
-
-
-def _timeout() -> tuple[float, float] | None:
-	"""Inside a free/busy budget the HTTP timeouts shrink to what is left of it."""
-	left = busy.remaining_seconds()
-	if left is None:
-		return None
-	if left <= 0.05:
-		raise ProviderError("timeout", True, "The free/busy time budget is spent.")
-	return (min(5.0, left), min(10.0, left))
-
-
-def _kw() -> dict:
-	timeout = _timeout()
-	if timeout is None:
-		return {}
-	return {"timeout": timeout, "max_retries": 0}
-
-
-def _token_request(form: dict) -> dict:
-	response = _http("POST", TOKEN_URL, data=form, raise_for_status=False, **_kw())
-	try:
-		body = response.json()
-	except ValueError:
-		body = {}
-	if not isinstance(body, dict):
-		body = {}
-	error = str(body.get("error") or "")
-	if error:
-		if error == "invalid_grant":
-			raise ProviderError("invalid_grant", False, f"Google refused the grant: {error}")
-		if error in ("invalid_client", "unauthorized_client"):
-			# A wrong client id or secret is the workspace's setup, not this host's grant: an Error with Google's words.
-			detail = redact_text(str(body.get("error_description") or ""))[:200]
-			raise ProviderError("invalid_client", False, f"Google refused the client: {detail or error}")
-		raise ProviderError("auth_error", response.status_code >= 500, f"Google token error: {error}")
-	if response.status_code >= 400:
-		raise error_for_response(response, "POST", TOKEN_URL)
-	return body
-
-
-def _expires_at(body: dict):
-	try:
-		seconds = int(body.get("expires_in") or 3600)
-	except (TypeError, ValueError):
-		seconds = 3600
-	return utcnow() + timedelta(seconds=max(60, min(seconds, 86400)))
-
-
-def exchange_code(oauth_code_token: str) -> dict:
-	client = get_client()
-	if not client["client_id"] or not client["client_secret"]:
+		return oauth_connection.get_connected_app(CALENDAR_APP_NAME, force_refresh)
+	except frappe.DoesNotExistError:
+		frappe.clear_last_message()
+	if not state.google_client_configured():
 		raise ProviderError("not_configured", False, "The Google client is not set up.")
-	body = _token_request(
-		{
-			"grant_type": "authorization_code",
-			"client_id": client["client_id"],
-			"client_secret": client["client_secret"],
-			"redirect_uri": redirect_uri(),
-			"code": oauth_code_token,
-		}
-	)
-	refresh_token = body.get("refresh_token") or ""
-	access_token = body.get("access_token") or ""
-	if not refresh_token or not access_token:
-		raise ProviderError("no_refresh", False, "Google did not return a refresh token. Connect again and allow access.")
-	granted = set(str(body.get("scope") or "").split())
-	if granted and not set(SCOPES) <= granted:
-		raise ProviderError("scope_missing", False, "Google did not grant both calendar permissions. Connect again and allow both.")
-	return {"access_token": access_token, "refresh_token": refresh_token, "expires_at_utc": _expires_at(body)}
+	save_connected_app(CALENDAR_APP_NAME, get_client())
+	return oauth_connection.get_connected_app(CALENDAR_APP_NAME, force_refresh)
 
 
-# --------------------------------------------------------------------------- connection rows
+# --------------------------------------------------------------------------- connect
 
 
-def save_connection(user: str, tokens: dict) -> str:
-	name = frappe.db.get_value(CONNECTION, {"provider": "Google", "scope": "Host", "user": user}, "name")
-	doc = frappe.get_doc(CONNECTION, name) if name else frappe.new_doc(CONNECTION)
-	doc.provider = "Google"
-	doc.scope = "Host"
-	doc.user = user
-	doc.access_token = tokens["access_token"]
-	doc.refresh_token = tokens["refresh_token"]
-	doc.expires_at_utc = tokens["expires_at_utc"]
-	doc.scopes = " ".join(SCOPES)
-	doc.status = "Active"
-	doc.status_reason = ""
-	doc.last_error = ""
-	doc.verified_at_utc = None  # "connected" waits for a successful call
-	if not doc.get("calendars"):
-		doc.append(
-			"calendars",
-			{"calendar_id": "primary", "calendar_name": "Primary calendar", "check_conflicts": 1, "is_destination": 1},
-		)
-	doc.flags.ignore_permissions = True  # plan 8.2: no role has DocType rights on Scheduler Connection
-	doc.save() if name else doc.insert()
-	if doc.scope == "Host":
-		_after_reconnect(doc.name)
-	return doc.name
+def begin(user: str) -> str:
+	"""Frappe's consent URL for the calendar app; the state is kept in the user's Token Cache."""
+	return calendar_app().initiate_web_application_flow(user)
 
 
-def _after_reconnect(conn_name: str) -> None:
-	"""R-06: calendar jobs that failed while the connection was broken run again once this save is committed."""
+def finish(user: str) -> str:
+	"""After Frappe's callback stored the tokens: check them, save the connection row and test it. Returns the row
+	name. Raises ProviderError when the grant is refused or incomplete (tokens revoked) or the test call fails (row
+	kept, the card says why)."""
+	from benchpress_scheduler.api._common import is_admin, is_host
+
+	app = calendar_app()
 	try:
-		frappe.enqueue("benchpress_scheduler.notify.connection.restored", queue="short", enqueue_after_commit=True, name=conn_name)
-	except Exception:
-		log_error_redacted("Scheduler: could not queue the re-send after a reconnect")
+		if not (is_host(user) or is_admin(user)):
+			raise ProviderError("forbidden", False, "Only a host connects a calendar.")
+		token_cache = app.get_token_cache(user)
+		if not token_cache or not token_cache.get_password("refresh_token", raise_exception=False):
+			raise ProviderError("no_refresh", False, "Google did not return a refresh token. Connect again and allow access.")
+		granted = {row.scope for row in token_cache.scopes}
+		if granted and not set(SCOPES) <= granted:
+			raise ProviderError("scope_missing", False, "Google did not grant both calendar permissions. Connect again and allow both.")
+	except ProviderError as error:
+		drop_grant(app, user, error.message)
+		raise
+	connection_name = oauth_connection.save_connection(LABEL, "host", user)
+	frappe.db.commit()  # nosemgrep  (stored even when the test call below fails: the card says why)
+	test_connection(connection_name)
+	return connection_name
 
 
-def set_status(conn_name: str, status: str, reason: str = "") -> None:
-	values = {"status": status, "status_reason": redact_text(reason)[:500]}
-	if status != "Active":
-		values["last_error"] = values["status_reason"]
-	frappe.db.set_value(CONNECTION, conn_name, values)
-	frappe.db.commit()  # nosemgrep
-	if status != "Active":
-		from benchpress_scheduler.notify import connection
-
-		connection.queue_check()  # R-06: tell the host once
-
-
-def mark_verified(conn_name: str, account_label: str | None = None) -> None:
-	row = frappe.db.get_value(CONNECTION, conn_name, ["verified_at_utc", "status"], as_dict=True)
-	if not row:
-		return
-	now = utcnow()
-	if account_label is None and row.status == "Active" and row.verified_at_utc and now - row.verified_at_utc < VERIFIED_WRITE_EVERY:
-		return
-	values = {"verified_at_utc": now, "status": "Active", "status_reason": "", "last_error": ""}
-	if account_label:
-		values["account_label"] = account_label[:140]
-	frappe.db.set_value(CONNECTION, conn_name, values)
+def drop_grant(app, user: str, reason: str) -> None:
+	"""A refused or incomplete grant is revoked, not kept; an earlier connection of the host now needs a new one."""
+	oauth_connection.revoke_token_cache(app, user)
+	connection_name = frappe.db.get_value(CONNECTION, {"provider": LABEL, "scope": "Host", "user": user}, "name")
+	if connection_name:
+		set_status(connection_name, "Needs reauth", reason)
 	frappe.db.commit()  # nosemgrep
 
 
-def get_access_token(conn_name: str, force: bool = False) -> str:
-	row = frappe.db.get_value(CONNECTION, conn_name, ["expires_at_utc", "status"], as_dict=True)
+def get_access_token(connection_name: str, force: bool = False) -> str:
+	"""The host's access token from the calendar app's Token Cache. No token (never stored, or deleted by Frappe after
+	a refused grant) marks the connection ``Needs reauth``; a slow token endpoint raises a retryable error."""
+	row = frappe.db.get_value(CONNECTION, connection_name, ["user", "status"], as_dict=True)
 	if not row:
 		raise ProviderError("not_connected", False, "Google is not connected.")
 	if row.status == "Needs reauth":
 		raise ProviderError("needs_reauth", False, "Google needs to be connected again.")
-	if not force and row.expires_at_utc and row.expires_at_utc - utcnow() > REFRESH_MARGIN:
-		access_token = get_decrypted_password(CONNECTION, conn_name, "access_token", raise_exception=False)
-		if access_token:
-			return access_token
-	frappe.db.get_value(CONNECTION, conn_name, "name", for_update=True)  # one refresh at a time
-	row = frappe.db.get_value(CONNECTION, conn_name, ["expires_at_utc"], as_dict=True)
-	if not force and row.expires_at_utc and row.expires_at_utc - utcnow() > REFRESH_MARGIN:
-		access_token = get_decrypted_password(CONNECTION, conn_name, "access_token", raise_exception=False)
-		if access_token:
-			frappe.db.commit()  # nosemgrep  (releases the lock)
-			return access_token
-	refresh_token = get_decrypted_password(CONNECTION, conn_name, "refresh_token", raise_exception=False)
-	client = get_client()
-	if not refresh_token or not client["client_id"]:
-		frappe.db.commit()  # nosemgrep
-		raise ProviderError("not_connected", False, "Google is not connected.")
-	try:
-		body = _token_request(
-			{
-				"grant_type": "refresh_token",
-				"client_id": client["client_id"],
-				"client_secret": client["client_secret"],
-				"refresh_token": refresh_token,
-			}
-		)
-	except ProviderError as e:
-		frappe.db.rollback()
-		if e.code == "invalid_grant":
-			set_status(conn_name, "Needs reauth", "Google no longer accepts the saved connection. Connect again.")
-			raise ProviderError("needs_reauth", False, "Google needs to be connected again.") from None
-		frappe.db.commit()  # nosemgrep
-		raise
-	access_token = body.get("access_token") or ""
+	token_cache = calendar_app(force_refresh=force).get_active_token(row.user)
+	access_token = token_cache.get_password("access_token", raise_exception=False) if token_cache else ""
 	if not access_token:
-		frappe.db.commit()  # nosemgrep
-		raise ProviderError("auth_error", False, "Google returned no access token.")
-	doc = frappe.get_doc(CONNECTION, conn_name)
-	doc.access_token = access_token
-	doc.expires_at_utc = _expires_at(body)
-	doc.flags.ignore_permissions = True
-	doc.save()
-	frappe.db.commit()  # nosemgrep
+		set_status(connection_name, "Needs reauth", "Google no longer accepts the saved connection. Connect again.")
+		raise ProviderError("needs_reauth", False, "Google needs to be connected again.")
 	return access_token
+
+
+def refresh_access_token(user: str, force: bool = False) -> None:
+	"""Job queued from the free/busy path: refresh the host's token outside its time budget (``force`` after a 401).
+	A refused grant marks the connection ``Needs reauth`` now, so the host hears of it before the next booking."""
+	connection_name = frappe.db.get_value(CONNECTION, {"provider": LABEL, "scope": "Host", "user": user}, "name")
+	if not connection_name:
+		return
+	try:
+		get_access_token(connection_name, force)
+	except ProviderError:
+		pass  # Needs reauth is already stored; a slow token endpoint is asked again by the next call
 
 
 # --------------------------------------------------------------------------- the authorised call
@@ -403,23 +245,16 @@ def _rate_limited(response) -> bool:
 	return any(isinstance(e, dict) and e.get("reason") in _RATE_REASONS for e in errors)
 
 
-def call(conn_name: str, method: str, path: str, *, params: dict | None = None, json_body=None, ok_statuses=(200, 201, 204)):
+def call(connection_name: str, method: str, path: str, *, params: dict | None = None, json_body=None, ok_statuses=(200, 201, 204)):
 	"""One authorised Calendar API call. Returns the response for ``ok_statuses``; raises ProviderError otherwise
 	(429, 5xx and Google's rate-limit 403 are retryable; a 401 after a refresh sets ``Needs reauth``)."""
 	url = API + path
-	response = None
-	for attempt in (0, 1):
-		access_token = get_access_token(conn_name, force=bool(attempt))
-		headers = {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json; charset=UTF-8"}
-		response = _http(method, url, headers=headers, params=params, json=json_body, raise_for_status=False, **_kw())
-		if response.status_code != 401:
-			break
-	if response.status_code == 401:
-		set_status(conn_name, "Needs reauth", "Google rejected the saved connection. Connect again.")
-		raise ProviderError("needs_reauth", False, "Google needs to be connected again.")
+	response = oauth_connection.authorised_request(
+		connection_name, method, url, label=LABEL, get_access_token=get_access_token, params=params, json_body=json_body
+	)
 	status = response.status_code
 	if status in ok_statuses:
-		mark_verified(conn_name)
+		mark_verified(connection_name)
 		return response
 	if status == 403 and _rate_limited(response):
 		err = error_for_response(response, method.upper(), url)
@@ -452,57 +287,32 @@ def from_rfc(text: str) -> datetime:
 # --------------------------------------------------------------------------- test and disconnect
 
 
-def test_connection(conn_name: str) -> None:
+def test_connection(connection_name: str) -> None:
 	"""A live call. Success sets ``verified_at_utc`` and the account label (the primary calendar's title is the
 	address); failure sets ``Needs reauth`` or ``Error``. Raises ProviderError so the caller can show the reason."""
 	try:
 		response = call(
-			conn_name, "GET", "/calendars/primary/events",
+			connection_name, "GET", "/calendars/primary/events",
 			params={"maxResults": 1, "timeMin": to_rfc(utcnow()), "fields": "summary,timeZone"},
 		)
 	except ProviderError as e:
 		if e.code != "needs_reauth":
-			set_status(conn_name, "Error", e.message or e.code)
+			set_status(connection_name, "Error", e.message or e.code)
 		raise
 	label = str(_json(response).get("summary") or "")[:140] or "Google Calendar"
-	mark_verified(conn_name, label)
+	mark_verified(connection_name, label)
 
 
-def disconnect(conn_name: str) -> None:
-	"""Revoke the refresh token at Google (best effort), then delete the connection and its stored tokens."""
-	refresh_token = get_decrypted_password(CONNECTION, conn_name, "refresh_token", raise_exception=False)
-	if refresh_token:
+def disconnect(connection_name: str) -> None:
+	"""Revoke the refresh token at Google (best effort; Frappe never does), then delete the Token Cache and the row."""
+	user = frappe.db.get_value(CONNECTION, connection_name, "user")
+	if user:
 		try:
-			_http("POST", REVOKE_URL, data={"token": refresh_token}, raise_for_status=False, max_retries=0)
-		except ProviderError:
-			pass
-	frappe.delete_doc(CONNECTION, conn_name, ignore_permissions=True, force=True)
-
-
-def complete_callback(oauth_code_token: str, state_token: str, user: str) -> bool:
-	"""Everything the callback does after the role check. True when stored and verified. Never raises."""
-	from benchpress_scheduler.api._common import is_admin, is_host
-	from benchpress_scheduler.integrations.base import log_error_redacted
-
-	try:
-		if not consume_state(state_token, user) or not (is_host(user) or is_admin(user)):
-			return False
-		tokens = exchange_code(oauth_code_token)
-		conn_name = save_connection(user, tokens)
-		frappe.db.commit()  # nosemgrep
-		try:
-			test_connection(conn_name)
-		except ProviderError:
-			return False  # stored, not verified: the card says why
-		return True
-	except ProviderError as e:
-		frappe.db.rollback()
-		log_error_redacted(f"Google OAuth callback failed: {e.code}")
-		return False
-	except Exception:
-		frappe.db.rollback()
-		log_error_redacted("Google OAuth callback failed")
-		return False
+			oauth_connection.revoke_token_cache(calendar_app(), user)
+		except ProviderError:  # no Google client any more: nothing to revoke at, the token still goes
+			token_cache = state.token_cache_name(CALENDAR_APP_NAME, user)
+			frappe.delete_doc("Token Cache", token_cache, force=True, ignore_permissions=True, ignore_missing=True)
+	oauth_connection.remove_connection(connection_name)
 
 
 # --------------------------------------------------------------------------- calendar adapter
@@ -524,8 +334,8 @@ def _q(calendar_id: str) -> str:
 	return quote(calendar_id, safe="")
 
 
-def _stale_key(conn_name: str, start: datetime, end: datetime) -> str:
-	return f"{busy.CACHE_PREFIX}stale:{hashlib.sha256(f'{conn_name}|{start}|{end}'.encode()).hexdigest()[:32]}"
+def _stale_key(connection_name: str, start: datetime, end: datetime) -> str:
+	return f"{busy.CACHE_PREFIX}stale:{hashlib.sha256(f'{connection_name}|{start}|{end}'.encode()).hexdigest()[:32]}"
 
 
 class GoogleCalendar:
@@ -638,13 +448,8 @@ def _description(booking) -> str:
 	lines = [f"Booked through Benchpress Scheduler by {_clean(booking.invitee_name, 100)} ({booking.invitee_email})."]
 	if booking.join_url and booking.location_type != "Google Meet":
 		lines.append(f"Join: {booking.join_url}")
-	try:
-		answers = json.loads(booking.get("answers") or "{}")
-	except (TypeError, ValueError):
-		answers = {}
-	if isinstance(answers, dict):
-		for key, value in list(answers.items())[:20]:
-			lines.append(f"{_clean(key, 60)}: {_clean(value, 300)}")
+	for key, value in list(get_json_field(booking.get("answers")).items())[:20]:
+		lines.append(f"{_clean(key, 60)}: {_clean(value, 300)}")
 	return "\n".join(lines)[:4000]
 
 
@@ -687,9 +492,7 @@ def _wake_mails(booking_name: str) -> None:
 		pluck="name",
 	)
 	if names:
-		now = utcnow()
-		for n in names:
-			frappe.db.set_value("Scheduler Job", n, "next_try_at_utc", now)
+		frappe.db.set_value("Scheduler Job", {"name": ("in", names)}, "next_try_at_utc", utcnow())
 		outbox._after_commit(names)
 
 
@@ -732,17 +535,9 @@ def _session_has_meeting(booking) -> bool:
 	return any(m.join_url or m.conference_state in ("Pending", "Ready") for m in _session_mates(booking) if m.status in engine.ACTIVE)
 
 
-def _ext(raw) -> dict:
-	try:
-		data = json.loads(raw or "{}")
-	except (TypeError, ValueError):
-		return {}
-	return data if isinstance(data, dict) else {}
-
-
 def _holds_session_meet(booking, event_id: str) -> bool:
 	"""This event made the group session's Meet and other seats are still active: keep it."""
-	if _ext(booking.get("external")).get(MEET_EVENT_KEY) != event_id:
+	if get_json_field(booking.get("external")).get(MEET_EVENT_KEY) != event_id:
 		return False
 	return any(m.status in engine.ACTIVE for m in _session_mates(booking))
 
@@ -753,7 +548,7 @@ def _held_session_events(booking) -> list:
 		return []
 	out = []
 	for m in _session_mates(booking):
-		eid = _ext(m.external).get(MEET_EVENT_KEY)
+		eid = get_json_field(m.external).get(MEET_EVENT_KEY)
 		if eid:
 			out.append(eid)
 			engine.set_external(m.name, MEET_EVENT_KEY, "")
@@ -892,7 +687,7 @@ def _timed_out(job, booking) -> dict:
 			{
 				"doctype": "Scheduler Job", "kind": "meeting", "provider": "Google", "action": "created", "status": "Queued",
 				"booking": booking.name, "booking_uid": booking.booking_uid, "host": job.host, "idempotency_key": key,
-				"attempts": 0, "next_try_at_utc": utcnow() + LATE_DELAY, "payload": json.dumps({"phase": "late"}),
+				"attempts": 0, "next_try_at_utc": utcnow() + LATE_DELAY, "payload": {"phase": "late"},
 			}
 		)
 		doc.insert(ignore_permissions=True)

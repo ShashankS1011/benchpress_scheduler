@@ -31,6 +31,7 @@ import frappe
 from frappe.translate import print_language
 from frappe.utils import format_date, get_url
 
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.validation import plural, utcnow
 from benchpress_scheduler.integrations.base import ProviderError, log_error_redacted
@@ -196,8 +197,8 @@ def relative_text(start, now, tz_name: str) -> str:
 
 
 def _settings() -> dict:
-	row = frappe.db.get_singles_dict("Scheduler Settings") or {}
-	return {"time_format": row.get("time_format") or "24 h", "show_powered_by": row.get("show_powered_by")}
+	settings = frappe.get_cached_doc("Scheduler Settings")
+	return {"time_format": settings.time_format or "24 h", "show_powered_by": settings.show_powered_by}
 
 
 def _logo_size(path: str):
@@ -329,19 +330,16 @@ def _book_again_url(booking) -> str:
 
 
 def _who_cancelled(booking, hosts) -> str:
-	actor = ""
-	for h in reversed(booking.history or []):
-		if h.action in ("cancelled", "declined", "expired"):
-			actor = h.actor or ""
-			break
-	if actor == "invitee":
+	"""The invitee (Guest) by name; a host or admin as the organizer's public name; the system as "The host"."""
+	actor = next((h.actor for h in reversed(history.get_entries(booking)) if h.action in ("cancelled", "declined", "expired")), "")
+	if actor == "Guest":
 		return clean_text(booking.invitee_name, 100)
 	org = get_organizer(hosts)
-	return clean_text(org["display_name"], 100) if org and actor in ("host", "admin", "") else "The host"
+	return clean_text(org["display_name"], 100) if org and actor != "Administrator" else "The host"
 
 
 def _old_when(booking, tz_name, hour12) -> str:
-	for h in reversed(booking.history or []):
+	for h in reversed(history.get_entries(booking)):
 		if h.action == "rescheduled" and h.from_start_utc:
 			length = booking.end_utc - booking.start_utc
 			return when_text(h.from_start_utc, h.from_start_utc + length, tz_name, hour12)

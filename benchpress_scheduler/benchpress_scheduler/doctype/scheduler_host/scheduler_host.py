@@ -1,32 +1,28 @@
+"""A person who can be booked. This row is also the lock row for bookings (plan §2.6).
+
+Checked here and nowhere else, so a save through REST names each wrong field (`data.fields`). Whether the host takes
+bookings (`is_active`, `is_demo`) is at permission level 1: hosts read it, only an admin changes it. Who the host is
+(`user`, their email address) is at level 2: only an admin reads it and only a System Manager changes it, so a host
+never sees another host's address."""
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from benchpress_scheduler.engine.validation import (
-	bad,
-	check_slug,
-	check_timezone,
-	is_privileged,
-	plain,
-	safe_file_url,
-)
+from benchpress_scheduler.engine.validation import FieldErrors, check_slug, check_timezone, plain, safe_file_url
+from benchpress_scheduler.unique_fields import UniqueFieldErrors
+
+TIME_FORMATS = {"12h": "12 h", "24h": "24 h"}
 
 
-class SchedulerHost(Document):
-	"""A person who can be booked. This row is also the lock row for bookings (plan §2.6)."""
+class SchedulerHost(UniqueFieldErrors, Document):
+	UNIQUE_FIELD_MESSAGES = {
+		"slug": "This slug is already taken.",
+		"user": "This user already has a host profile.",
+	}
 
 	def validate(self):
-		self._protect_fields()
-		self.slug = check_slug(self.slug, "Slug", reserved=True)
-		self.display_name = plain(self.display_name, 140, "Display name", required=True)
-		self.bio = plain(self.bio, 2000, "Bio", multiline=True)
-		self.photo = safe_file_url(self.photo, "Photo")
-		self.timezone = check_timezone(self.timezone, "Time zone")
-		if (self.time_format or "") not in ("", "12 h", "24 h"):
-			bad(_("Time format must be 12 h or 24 h."))
-		self._check_unique()
-		self._check_user()
-		self._check_default_schedule()
+		self.collect_field_errors().raise_if_any(title=_("Check the profile"))
 
 	def on_update(self):
 		if not self.is_new() and self.has_value_changed("slug"):
@@ -35,43 +31,37 @@ class SchedulerHost(Document):
 			)
 
 			refresh_route_keys({"host": self.name})
-		_clear_branding_cache()
 
-	def _protect_fields(self):
-		"""A host can edit their profile, not who they are or whether they are active (plan §2.4-3)."""
-		if is_privileged():
-			return
-		if self.is_new():
-			self.is_demo = 0
-			return
-		old = frappe.db.get_value(
-			self.doctype, self.name, ["user", "is_active", "is_demo"], as_dict=True
-		)
-		if (old.user or "") != (self.user or ""):
-			bad(_("You cannot change the user of a host."))
-		if int(old.is_active or 0) != int(self.is_active or 0):
-			bad(_("Only an admin can activate or deactivate a host."))
-		if int(old.is_demo or 0) != int(self.is_demo or 0):
-			bad(_("This value cannot be changed."))
+	def get_field_errors(self) -> dict:
+		"""Clean the values in place and return {fieldname: message} for every value that is wrong."""
+		return dict(self.collect_field_errors().fields)
 
-	def _check_unique(self):
-		if frappe.db.exists("Scheduler Host", {"slug": self.slug, "name": ("!=", self.name)}):
-			bad(_("This slug is already taken."))
-		if frappe.db.exists("Scheduler Host", {"user": self.user, "name": ("!=", self.name)}):
-			bad(_("This user already has a host profile."))
+	def collect_field_errors(self) -> FieldErrors:
+		errors = FieldErrors()
+		errors.run("slug", self.check_slug)
+		errors.run("display_name", self.check_display_name)
+		errors.run("bio", self.check_bio)
+		errors.run("photo", self.check_photo)
+		errors.run("timezone", self.check_timezone)
+		self.time_format = TIME_FORMATS.get(self.time_format, self.time_format)
+		errors.run("default_schedule", self.check_default_schedule)
+		return errors
 
-	def _check_user(self):
-		if not self.user or not frappe.db.exists("User", self.user):
-			bad(_("User not found."))
+	def check_slug(self):
+		self.slug = check_slug(self.slug, "Slug", reserved=True)
 
-	def _check_default_schedule(self):
-		if not self.default_schedule:
-			return
-		owner = frappe.db.get_value("Scheduler Schedule", self.default_schedule, "host")
-		if owner != self.name:
-			bad(_("The default schedule must belong to this host."))
+	def check_display_name(self):
+		self.display_name = plain(self.display_name, 140, "Display name", required=True)
 
+	def check_bio(self):
+		self.bio = plain(self.bio, 2000, "Bio", multiline=True)
 
-def _clear_branding_cache():
-	# nothing cached for hosts yet; kept as one place to hook in
-	return None
+	def check_photo(self):
+		self.photo = safe_file_url(self.photo, "Photo")
+
+	def check_timezone(self):
+		self.timezone = check_timezone(self.timezone, "Time zone")
+
+	def check_default_schedule(self):
+		if self.default_schedule and frappe.db.get_value("Scheduler Schedule", self.default_schedule, "host") != self.name:
+			frappe.throw(_("The default schedule must belong to this host."))

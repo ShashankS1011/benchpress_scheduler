@@ -87,6 +87,14 @@ class TestIcs(unittest.TestCase):
 		self.assertNotIn("@example.com", text)
 		self.assertIn("METHOD:PUBLISH", text)
 
+	def test_publish_has_no_at_sign_whatever_the_uid(self):
+		"""V-03 holds inside build(): a UID with '@', or a blank one that falls back to the default, still gives none."""
+		for uid, expected in (("bk-1@benchpress-scheduler", "bk-1-benchpress-scheduler"), ("   ", "unknown-benchpress-scheduler")):
+			text = base(method="PUBLISH", uid=uid)
+			self.assertNotIn("@", text, uid)
+			self.assertEqual(parse(self, text).vevent.uid.value, expected)
+		self.assertEqual(parse(self, base(uid="   ")).vevent.uid.value, "unknown@benchpress-scheduler")
+
 	def test_no_manage_link(self):
 		text = base(description="Join: https://meet.example.com/x", url="https://meet.example.com/x")
 		self.assertNotIn("/book/r", text)

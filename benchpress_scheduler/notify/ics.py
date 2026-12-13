@@ -5,7 +5,7 @@ dependency). Three flavours:
   Same UID for the life of a booking, SEQUENCE rising on every change.
 * ``METHOD:CANCEL``   the same UID, ``STATUS:CANCELLED``, a SEQUENCE higher than the invitation.
 * ``METHOD:PUBLISH``  the browser download of the guest API (plan §3.2, V-03): no ORGANIZER, no ATTENDEE,
-  no email address, so a guest cannot harvest host emails.
+  no '@' anywhere (not even in the UID), so a guest cannot harvest host emails.
 
 No flavour ever carries the manage link (reschedule and cancel). DTSTART and DTEND are UTC, so there is no
 VTIMEZONE. Control characters (CR, LF included) are stripped from every value before vobject escapes it, so an
@@ -115,13 +115,16 @@ def build(
 	if method not in METHODS:
 		raise ValueError("method")
 	cancel = method == "CANCEL"
+	uid = escape_uid(plain_text(uid)) or "unknown" + UID_SUFFIX
+	if method == "PUBLISH":
+		uid = uid.replace("@", "-")  # V-03: the guest file carries no '@' at all, whatever the UID was
 	calendar = vobject.iCalendar()
 	calendar.add("prodid").value = PRODID
 	calendar.add("calscale").value = "GREGORIAN"
 	calendar.add("method").value = method
 	event = calendar.add("vevent")
 	values = {
-		"uid": escape_uid(plain_text(uid)) or "unknown" + UID_SUFFIX,
+		"uid": uid,
 		"dtstamp": as_utc(now or datetime.now(UTC)),
 		"sequence": str(max(int(sequence or 0), 0)),
 		"dtstart": as_utc(start),
@@ -229,23 +232,30 @@ def for_invitee(booking, *, cancel: bool = False, now=None, hosts: list[dict] | 
 	)
 
 
-def for_browser(booking, *, now=None) -> str:
-	"""The text the guest API returns for the browser download: METHOD:PUBLISH, same UID, no ORGANIZER, no
-	ATTENDEE, no email address and no manage link (plan §3.2, V-03). A cancelled booking gets STATUS:CANCELLED."""
-	p = _parts(booking)
-	doc = p["doc"]
-	if doc.status != "Confirmed":  # the join link is not the invitee's until the booking is confirmed
-		_drop_join_link(p, doc)
+def format_guest_text(value) -> str:
+	"""A value of the guest file: one line, and no '@', so it never carries an address (V-03)."""
+	return str(value or "").replace("@", "").replace("\r", " ").replace("\n", " ")
+
+
+def for_browser(booking, view: dict) -> str:
+	"""The text the guest API returns for the browser download (plan §3.2, PM-22, V-03): METHOD:PUBLISH, no
+	ORGANIZER, no ATTENDEE, no '@' anywhere (so no email and no manage link). Only a Confirmed booking has one; any
+	other status gives "". ``view`` is the booking's ``engine.public_view``. The UID is the booking's ``ics_uid``, whose
+	'@' ``build`` turns into '-' (a UID only has to be globally unique), so the file still updates itself when it is added
+	again after a reschedule. DTSTAMP is the booking's creation, so the same booking always gives the same text."""
+	if booking.status != "Confirmed":
+		return ""
+	location = (view.get("location_text") or "").strip()
+	join = (view.get("join_url") or "").strip()
+	if join and "@" not in join:
+		location = f"{location} {join}" if location else join
 	return build(
 		method="PUBLISH",
-		uid=p["uid"],
-		sequence=doc.sequence,
-		start=doc.start_utc,
-		end=doc.end_utc,
-		summary=p["summary"],
-		description=p["description"],
-		location=p["location"],
-		url=p["url"],
-		status="CANCELLED" if doc.status in ("Cancelled", "Declined", "Expired") else "CONFIRMED",
-		now=now,
+		uid=booking.ics_uid or booking.booking_uid,
+		sequence=booking.sequence,
+		start=booking.start_utc,
+		end=booking.end_utc,
+		summary=format_guest_text(view.get("event_title")),
+		location=format_guest_text(location),
+		now=booking.created_at_utc or booking.start_utc,
 	)

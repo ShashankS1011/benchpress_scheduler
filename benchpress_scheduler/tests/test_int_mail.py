@@ -17,6 +17,7 @@ import frappe
 import vobject
 from frappe.tests import IntegrationTestCase
 
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine.validation import utcnow
 from benchpress_scheduler.jobs import outbox, runner
 from benchpress_scheduler.notify import ics, mail
@@ -275,17 +276,25 @@ class TestConfirmation(MailCase):
 		self.assertTrue(c.dtstart.value.utcoffset().total_seconds() == 0)
 
 	def test_browser_variant_has_no_address_and_no_manage_link(self):
+		from benchpress_scheduler.engine import booking as engine
+
 		doc = self.booking(invitee_email="demo.invitee@example.com", join_url="https://meet.example.com/x")
-		text = ics.for_browser(doc)
+		view = {**engine.public_view(doc), "event_title": "Intro@call\nwith a line"}
+		text = ics.for_browser(doc, view)
 		cal = vobject.readOne(text, validate=True)
 		self.assertEqual(cal.method.value, "PUBLISH")
-		self.assertEqual(cal.vevent.uid.value, ics.for_invitee(doc).split("UID:")[1].split("\r\n")[0])
-		for bad in ("ORGANIZER", "ATTENDEE", "@example.com", "/book/r"):
+		self.assertEqual(cal.vevent.uid.value, (doc.ics_uid or doc.booking_uid).replace("@", "-"))
+		self.assertEqual(cal.vevent.summary.value, "Introcall with a line")
+		self.assertIn("https://meet.example.com/x", cal.vevent.location.value)
+		for bad in ("ORGANIZER", "ATTENDEE", "@", "/book/r"):
 			self.assertNotIn(bad, text)
+		self.assertEqual(text, ics.for_browser(doc, view), "the same booking always gives the same file")
 
-	def test_pending_booking_browser_ics_hides_join_link(self):
+	def test_only_a_confirmed_booking_has_a_browser_ics(self):
+		from benchpress_scheduler.engine import booking as engine
+
 		doc = self.booking(status="Pending", join_url="https://meet.example.com/secret")
-		self.assertNotIn("secret", ics.for_browser(doc))
+		self.assertEqual(ics.for_browser(doc, engine.public_view(doc)), "")
 
 	def test_group_each_invitee_ics_lists_organiser_and_that_invitee_only(self):
 		ev = make_event(host=self.h1.name, slug="t19-group", title="Workshop", kind="Group", seats=5).insert(ignore_permissions=True)
@@ -423,8 +432,8 @@ class TestPendingAndKinds(MailCase):
 	def test_rescheduled_and_cancelled_mail(self):
 		self.default_account()
 		old = future()
-		doc = self.booking(invitee_email="demo.invitee@example.com", start=old + timedelta(days=1), end=old + timedelta(days=1, minutes=30),
-			sequence=1, history=[{"at_utc": utcnow(), "actor": "invitee", "action": "rescheduled", "from_start_utc": old, "to_start_utc": old + timedelta(days=1)}])
+		doc = self.booking(invitee_email="demo.invitee@example.com", start=old + timedelta(days=1), end=old + timedelta(days=1, minutes=30), sequence=1)
+		history.add_entry(doc.name, "rescheduled", user="Guest", from_start=old)
 		self.send(doc, "rescheduled", TOKEN)
 		rows = self.queued(doc)
 		inv = self.by_to(rows, "demo.invitee@example.com")

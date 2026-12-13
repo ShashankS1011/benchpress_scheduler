@@ -84,6 +84,14 @@ describe('Health panel', () => {
     expect(ok(running, 'scheduler')).toBe('1')
   })
 
+  it('background jobs that are on but never run are a problem: ask about the workers', async () => {
+    const w = await show({ scheduler_enabled: true, scheduler_paused: false, jobs_stalled: true })
+    expect(ok(w, 'scheduler')).toBe('0')
+    const text = w.get('[data-testid=health-scheduler]').text()
+    expect(text).toContain('Background jobs are not running')
+    expect(text).toContain('check the background workers')
+  })
+
   it('a server that does not send the link keys yet shows no warning', async () => {
     const w = await show({ host_name_set: undefined, link_base_url: undefined })
     expect(ok(w, 'links')).toBe('1')

@@ -153,8 +153,8 @@ class TestStates(Case):
 		self.assertEqual((st["state"], st["reason"]), ("error", "Google said no"))
 
 	def test_a_token_row_without_a_stored_refresh_token_is_not_connected(self):
-		name = self.connect()
-		frappe.db.delete("__Auth", {"doctype": "Scheduler Connection", "name": name, "fieldname": "refresh_token"})
+		self.connect()
+		frappe.db.delete("__Auth", {"doctype": "Token Cache", "name": g.token_cache_name(HOST), "fieldname": "refresh_token"})
 		self.assertEqual(state.connection_state("Google", "Host", HOST)["state"], "not_connected")
 
 	def test_state_reaches_the_card(self):
@@ -215,12 +215,14 @@ class TestDisconnect(Case):
 	@responses.activate
 	def test_google_disconnect_deletes_every_token_and_makes_no_later_call(self):
 		name = self.connect()
-		self.assertTrue(frappe.db.count("__Auth", {"doctype": "Scheduler Connection", "name": name}))
+		token_cache = g.token_cache_name(HOST)
+		self.assertTrue(frappe.db.count("__Auth", {"doctype": "Token Cache", "name": token_cache}))
 		responses.add(responses.POST, google.REVOKE_URL, json={})
 		self.as_user(HOST)
 		card = api.disconnect("google", "host")
 		self.assertEqual(card["state"], "not_connected")
-		self.assertEqual(frappe.db.count("__Auth", {"doctype": "Scheduler Connection", "name": name}), 0)
+		self.assertEqual(frappe.db.count("__Auth", {"doctype": "Token Cache", "name": token_cache}), 0)
+		self.assertFalse(frappe.db.exists("Token Cache", token_cache))
 		self.assertFalse(frappe.db.exists("Scheduler Connection", name))
 		calls = len(responses.calls)
 		# nothing calls Google any more: test, busy time and a second disconnect all stay offline

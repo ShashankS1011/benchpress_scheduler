@@ -11,6 +11,8 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 const get = vi.fn()
 const post = vi.fn()
 vi.mock('@/api', () => ({ api: { get: (...a: any[]) => get(...a), post: (...a: any[]) => post(...a) }, ApiError: class extends Error {} }))
+// frappe.client goes through frappe-ui's createResource; its calls land in the same `post` mock, by method
+vi.mock('frappe-ui', () => ({ createResource: (o: { url: string }) => ({ submit: (p: unknown) => post(o.url, p) }) }))
 import RuleEditor from '../RuleEditor.vue'
 import type { RuleOptions, RuleRow } from '../model'
 
@@ -251,8 +253,9 @@ describe('RuleEditor (Option C)', () => {
     tid('rf-host-remove-2')!.click()
     await flushPromises()
     await submit()
-    expect(post.mock.calls[0][0]).toBe('admin.save_assignment_rule')
-    expect(post.mock.calls[0][1].rule).toMatchObject({ name: 'R1', hosts: ['H2', 'H1'], question_key: 'product', answer_values: ['Hardware'], priority: 10 })
+    expect(post.mock.calls[0][0]).toBe('frappe.client.set_value')
+    expect(post.mock.calls[0][1]).toMatchObject({ doctype: 'Scheduler Assignment Rule', name: 'R1' })
+    expect(post.mock.calls[0][1].fieldname).toMatchObject({ hosts: [{ host: 'H2' }, { host: 'H1' }], question_key: 'product', answer_values: 'Hardware', priority: 10 })
     expect(w!.emitted('saved')?.[0]?.[0]).toMatchObject({ name: 'R1' })
     w!.unmount()
     document.body.replaceChildren()

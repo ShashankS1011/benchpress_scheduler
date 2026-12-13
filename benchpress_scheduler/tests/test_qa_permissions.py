@@ -28,6 +28,7 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.tests import factory
 from benchpress_scheduler.tests.contract_spec import SPEC
 
@@ -43,7 +44,7 @@ ALL_DOCTYPES = [
 	"Scheduler Settings", "Scheduler Branding", "Scheduler Host", "Scheduler Schedule", "Scheduler Schedule Hours",
 	"Scheduler Date Override", "Scheduler Team", "Scheduler Team Member", "Scheduler Event Type", "Scheduler Event Host",
 	"Scheduler Event Question", "Scheduler Event Reminder", "Scheduler Booking", "Scheduler Booking Host",
-	"Scheduler Booking History", "Scheduler Booking Reminder", "Scheduler Connection", "Scheduler Connection Calendar",
+	"Scheduler Booking Reminder", "Scheduler Connection", "Scheduler Connection Calendar",
 	"Scheduler Job", "Scheduler Webhook", "Scheduler Webhook Event", "Scheduler Integration Settings",
 ]
 SINGLES = ("Scheduler Settings", "Scheduler Branding", "Scheduler Integration Settings")
@@ -163,7 +164,7 @@ class TestFactory(IntegrationTestCase):
 				row = frappe.get_doc("Scheduler Booking", bk.name)
 				self.assertEqual(row.status, "Confirmed")
 				self.assertTrue(row.name.startswith("bk_") and row.manage_token_hash and row.ics_uid)
-				self.assertEqual([h.action for h in row.history], ["created"])  # written by the engine
+				self.assertEqual([h.action for h in history.get_entries(row)], ["created"])  # written by the engine
 			self.assertTrue(frappe.db.get_value("Scheduler Booking Host", {"parent": w.booking_a.name}, "lock_key"))
 			self.assertEqual(len(w.manage_tokens["a"]), 43)
 			self.assertTrue(any(factory.leftovers().values()))
@@ -185,11 +186,10 @@ class TestRoleMatrix(QACase):
 	"""Every method of plan §3 for guest, no-role user, host, other host, team manager, admin, System Manager."""
 
 	def test_matrix_covers_every_method_and_persona(self):
-		# 62 + the three T-06 methods of the UI redesign (plan 40 §3.1 to §3.3) + the five assignment rule methods (A-03)
-		# + account.get_account and account.save_account (owner, 12 Dec 2026: every person's own account in Profile)
-		# Settings > Email and Settings > System use Frappe's own Email Account, Scheduler Settings, Website Settings
-		# and User endpoints (owner, 12 Dec 2026: no own API for what Frappe does; docs/ui-redesign/frappe-native-settings.md)
-		self.assertEqual(len(SPEC), 72)
+		# Every read, save, switch and delete of a profile, schedule, event type, team, setting, branding and rule goes
+		# through Frappe's REST since docs/frappe-reuse (owner, 12 Dec 2026: no own API for what Frappe does); the
+		# object matrix below checks those through /api/resource. What stays here joins several doctypes or runs the engine.
+		self.assertEqual(len(SPEC), len({(m, n) for m, n, *_ in SPEC}))
 		self.assertEqual(len(PERSONAS), 7)
 
 	def test_every_method_for_every_persona(self):
@@ -216,6 +216,9 @@ class TestRoleMatrix(QACase):
 			if who != "guest":
 				status, code, _ = self.call("guest", module, name, dict(args))
 				self.assertEqual((status, code), (403, "FORBIDDEN"), f"{module}.{name}")
+
+
+ET = "Scheduler Event Type"
 
 
 # ======================================================================================================
@@ -246,6 +249,17 @@ class TestObjectMatrix(QACase):
 				p.stop()
 		self.assertEqual(bad, [], "\n" + "\n".join(bad))
 
+	def check_rest(self, verb, doctype, name, data, allowed: dict, label: str):
+		"""The same check through /api/resource (Frappe's permission hooks): allowed = not 403."""
+		bad = []
+		for persona, ok in allowed.items():
+			status, _body = self.rest(persona, verb, doctype, name, data)
+			if ok and status == 403:
+				bad.append(f"{label} as {persona}: expected allowed, got 403")
+			if not ok and status != 403:
+				bad.append(f"{label} as {persona}: expected 403, got {status}")
+		self.assertEqual(bad, [], "\n" + "\n".join(bad))
+
 	OWN = {"host_a": True, "host_b": False, "manager": False, "admin": True, "sysmgr": True}
 	TEAM_READ = {"host_a": True, "host_b": False, "manager": True, "admin": True, "sysmgr": True}  # A is a plain member
 	TEAM_WRITE = {"host_a": False, "host_b": False, "manager": True, "admin": True, "sysmgr": True}
@@ -253,30 +267,34 @@ class TestObjectMatrix(QACase):
 	def test_event_types_of_a_host(self):
 		ev = self.w.event_a.name
 		self.check("host", "get_event_type", {"name": ev}, self.OWN, "get_event_type(own)")
-		self.check("host", "save_event_type", {"event_type": {"name": ev, "title": "Renamed demo"}}, self.OWN, "save_event_type(own)")
-		self.check("host", "set_event_type_active", {"name": ev, "active": False}, self.OWN, "set_event_type_active(own)")
-		self.check("host", "duplicate_event_type", {"name": ev}, self.OWN, "duplicate_event_type(own)")
-		self.check("host", "delete_event_type", {"name": self.w.event_group.name}, self.OWN, "delete_event_type(own)")
+		self.check_rest("PUT", ET, ev, {"title": "Renamed demo"}, self.OWN, "save event type(own)")
+		self.check_rest("PUT", ET, ev, {"is_active": 0}, self.OWN, "switch event type(own)")
+		self.check_rest("DELETE", ET, self.w.event_group.name, None, self.OWN, "delete event type(own)")
+		copy = {"owner_kind": "Host", "host": self.w.host_a.name, "title": "Demo copy", "kind": "One-on-one", "location_type": "Jitsi"}
+		self.check_rest("POST", ET, None, copy, self.OWN, "new event type for host A")
 
 	def test_event_types_of_a_team(self):
 		ev = self.w.event_collective.name
 		self.check("host", "get_event_type", {"name": ev}, self.TEAM_READ, "get_event_type(team)")
-		self.check("host", "save_event_type", {"event_type": {"name": ev, "title": "Renamed team demo"}}, self.TEAM_WRITE, "save_event_type(team)")
-		self.check("host", "set_event_type_active", {"name": ev, "active": False}, self.TEAM_WRITE, "set_event_type_active(team)")
-		self.check("host", "duplicate_event_type", {"name": ev}, self.TEAM_WRITE, "duplicate_event_type(team)")
-		self.check("host", "delete_event_type", {"name": ev}, self.TEAM_WRITE, "delete_event_type(team)")
+		self.check_rest("PUT", ET, ev, {"title": "Renamed team demo"}, self.TEAM_WRITE, "save event type(team)")
+		self.check_rest("PUT", ET, ev, {"is_active": 0}, self.TEAM_WRITE, "switch event type(team)")
+		self.check_rest("DELETE", ET, ev, None, self.TEAM_WRITE, "delete event type(team)")
 
 	def test_schedules_are_own_only(self):
 		own = {"host_a": True, "host_b": False, "manager": False}
-		self.check("host", "delete_schedule", {"name": self.w.schedule_a.name}, own, "delete_schedule(own)")
-		sched = {"name": self.w.schedule_a.name, "title": "Renamed", "timezone": "Europe/Berlin"}
-		self.check("host", "save_schedule", {"schedule": sched}, own, "save_schedule(own)")
+		self.check_rest("DELETE", "Scheduler Schedule", self.w.schedule_a.name, None, own, "delete schedule(own)")
+		sched = {"title": "Renamed", "timezone": "Europe/Berlin"}
+		self.check_rest("PUT", "Scheduler Schedule", self.w.schedule_a.name, sched, own, "save schedule(own)")
+		new = {"host": self.w.host_a.name, "title": "Second", "timezone": "Europe/Berlin"}
+		self.check_rest("POST", "Scheduler Schedule", None, new, own, "new schedule for host A")
 
 	def test_teams(self):
 		t = self.w.team.name
-		self.check("host", "get_team", {"name": t}, self.TEAM_READ, "get_team")
+		self.check_rest("GET", "Scheduler Team", t, None, self.TEAM_READ, "read team")
 		self.check("host", "get_team_counts", {"name": t}, self.TEAM_READ, "get_team_counts")
-		self.check("host", "save_team", {"team": {"name": t, "title": "Renamed team"}}, self.TEAM_WRITE, "save_team")
+		self.check_rest("PUT", "Scheduler Team", t, {"title": "Renamed team"}, self.TEAM_WRITE, "save team")
+		only_admins = {"host_a": False, "host_b": False, "manager": False, "admin": True, "sysmgr": True}
+		self.check_rest("POST", "Scheduler Team", None, {"title": "Demo new team", "slug": "t37-new-team"}, only_admins, "new team")
 
 	def test_booking_methods(self):
 		uid = self.w.booking_a.name
@@ -306,12 +324,12 @@ class TestObjectMatrix(QACase):
 			self.assertIn(mine, uids)
 			self.assertNotIn(theirs, uids)
 
-	def test_profile_and_dashboard_are_the_callers_own(self):
-		status, _c, prof = self.call("host_a", "host", "get_profile", {})
-		self.assertEqual(status, 200)
-		self.assertEqual(prof["slug"], "t37-host-a")
-		status, _c, prof = self.call("host_b", "host", "get_profile", {})
-		self.assertEqual(prof["slug"], "t37-host-b")
+	def test_profile_is_the_callers_own(self):
+		own = {"host_a": True, "host_b": False, "manager": False, "admin": True, "sysmgr": True}
+		self.check_rest("PUT", "Scheduler Host", self.w.host_a.name, {"bio": "Demo bio"}, own, "save profile(own)")
+		for persona, slug in (("host_a", "t37-host-a"), ("host_b", "t37-host-b")):
+			status, body = self.rest(persona, "GET", "Scheduler Host", getattr(self.w, persona).name)
+			self.assertEqual((status, body.slug), (200, slug))
 
 	def test_stubs_still_open_are_named(self):
 		"""Not an assertion about behaviour: it records which methods the object matrix could not judge."""
@@ -339,7 +357,6 @@ class TestApiResource(QACase):
 			"Scheduler Event Question": ("Scheduler Event Type", parents["Scheduler Event Type"]),
 			"Scheduler Event Reminder": ("Scheduler Event Type", parents["Scheduler Event Type"]),
 			"Scheduler Booking Host": ("Scheduler Booking", parents["Scheduler Booking"]),
-			"Scheduler Booking History": ("Scheduler Booking", parents["Scheduler Booking"]),
 			"Scheduler Booking Reminder": ("Scheduler Booking", parents["Scheduler Booking"]),
 		}
 		if doctype in child_of:
@@ -350,7 +367,7 @@ class TestApiResource(QACase):
 		return []
 
 	def test_wrong_host_lists_no_foreign_row_for_any_app_doctype(self):
-		self.assertEqual(len(ALL_DOCTYPES), 22)
+		self.assertEqual(len(ALL_DOCTYPES), 21)
 		bad = []
 		checked_rows = 0
 		for doctype in ALL_DOCTYPES:
@@ -435,20 +452,19 @@ class TestApiResource(QACase):
 		self.assertEqual(doc.duration_minutes, 45)
 
 	def test_host_cannot_change_the_user_of_a_host_record(self):
-		status, _ = self.rest("host_a", "PUT", "Scheduler Host", self.w.host_a.name, {"user": self.w.emails["host_b"]})
-		self.assertEqual(status, 417)
-		self.assertEqual(frappe.db.get_value("Scheduler Host", self.w.host_a.name, "user"), self.w.emails["host_a"])
-		status, _ = self.rest("host_a", "PUT", "Scheduler Host", self.w.host_a.name, {"is_active": 0})
-		self.assertEqual(status, 417)
+		# permission level 1: Frappe keeps the stored user and switch whatever a host sends
+		status, doc = self.rest("host_a", "PUT", "Scheduler Host", self.w.host_a.name, {"user": self.w.emails["host_b"], "is_active": 0})
+		self.assertEqual((status, doc.get("user") in (None, self.w.emails["host_a"]), doc.is_active), (200, True, 1))
 		status, doc = self.rest("host_a", "PUT", "Scheduler Host", self.w.host_a.name, {"bio": "Demo bio from REST"})
 		self.assertEqual(status, 200)  # positive control: own display fields stay editable
 
 	# -- further rule bypass attempts through REST --------------------------------------------------
 	def test_protected_event_fields_and_foreign_writes(self):
 		ev = self.w.event_a.name
-		for field, value in (("route_key", "h/evil/x"), ("is_demo", 1)):
-			status, _ = self.rest("host_a", "PUT", "Scheduler Event Type", ev, {field: value})
-			self.assertEqual(status, 417, field)
+		stored = frappe.db.get_value("Scheduler Event Type", ev, ["route_key", "is_demo"], as_dict=True)
+		for field, value in (("route_key", "h/evil/x"), ("is_demo", 1)):  # permission level 1: the stored value stays
+			status, doc = self.rest("host_a", "PUT", "Scheduler Event Type", ev, {field: value})
+			self.assertEqual((status, doc.get(field)), (200, stored[field]), field)
 		status, _ = self.rest("host_a", "PUT", "Scheduler Event Type", ev, {"host": self.w.host_b.name})
 		self.assertEqual(status, 403)
 		status, _ = self.rest("host_b", "PUT", "Scheduler Event Type", ev, {"title": "Hijack"})

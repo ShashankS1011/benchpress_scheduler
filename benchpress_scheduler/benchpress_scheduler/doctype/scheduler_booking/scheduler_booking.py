@@ -4,8 +4,9 @@ import secrets
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import get_datetime, validate_email_address
+from frappe.utils import get_datetime
 
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine.slots import MAX_BOOKING_SPAN
 from benchpress_scheduler.engine.validation import bad, plain, utcnow
 
@@ -16,13 +17,13 @@ MOVES = {
 	"Confirmed": {"Cancelled", "Completed"},
 	"Completed": {"No-show"},
 }
-HISTORY_FIELDS = ("at_utc", "actor", "action", "from_start_utc", "to_start_utc", "note", "idx")
 MAX_ANSWERS_BYTES = 8 * 1024
 
 
 class SchedulerBooking(Document):
 	"""Written only by engine/booking.py (hosts and admins have read-only DocType rights, plan §2.4).
-	The rules below hold for every writer: status moves, append-only history, the lock key backstop."""
+	The rules below hold for every writer: status moves, the lock key backstop. The history is Frappe's Version
+	(`track_changes`, engine/history.py)."""
 
 	def autoname(self):
 		if not self.booking_uid:
@@ -40,12 +41,18 @@ class SchedulerBooking(Document):
 		self._check_times()
 		self._check_invitee()
 		self._check_text_fields()
-		self._check_history_append_only()
 		self._fill_kind_and_session()
 		self._set_lock_keys()
 
 	def on_trash(self):
-		frappe.db.delete("Scheduler Booking Reminder", {"parent": self.name})
+		# the history went with the booking when it was a child table; Frappe keeps Versions of deleted documents
+		frappe.db.delete("Version", {"ref_doctype": self.doctype, "docname": self.name})
+
+	def save_version(self):
+		"""The Version's owner is the history's actor (engine/history.set_entry): an invitee's or the system's change is
+		written as Guest or Administrator whoever is signed in."""
+		with history.acting_as(self.flags.history_user):
+			super().save_version()
 
 	# -- rules
 	def _check_status(self):
@@ -53,7 +60,8 @@ class SchedulerBooking(Document):
 			if self.status not in ACTIVE and not self.is_demo:
 				bad(_("A new booking starts as Pending or Confirmed."))
 			return
-		old = frappe.db.get_value(self.doctype, self.name, "status")
+		before = self.get_doc_before_save()
+		old = before.status if before else None
 		if old and old != self.status and self.status not in MOVES.get(old, set()):
 			bad(_("A booking cannot move from {0} to {1}.").format(_(old), _(self.status)))
 
@@ -69,10 +77,9 @@ class SchedulerBooking(Document):
 
 	def _check_invitee(self):
 		self.invitee_name = plain(self.invitee_name, 100, "Invitee name", required=True)
-		email = (self.invitee_email or "").strip().lower()
-		if not email or len(email) > 254 or not validate_email_address(email):
+		self.invitee_email = (self.invitee_email or "").strip().lower()
+		if not self.invitee_email:
 			bad(_("Enter a valid email address."))
-		self.invitee_email = email
 
 	def _check_text_fields(self):
 		self.cancel_reason = plain(self.cancel_reason, 500, "Cancel reason", multiline=True)
@@ -93,27 +100,6 @@ class SchedulerBooking(Document):
 			if row.host in seen:
 				bad(_("A host is listed twice."))  # the lists and reports count a booking once per host row
 			seen.add(row.host)
-
-	def _check_history_append_only(self):
-		"""A saved history row cannot be edited, removed or reordered (plan §4.3, R-AUD-01)."""
-		if self.is_new():
-			return
-		saved = {
-			r.name: r
-			for r in frappe.get_all(
-				"Scheduler Booking History",
-				filters={"parent": self.name, "parenttype": self.doctype, "parentfield": "history"},
-				fields=["name", *HISTORY_FIELDS],
-			)
-		}
-		current = {r.name: r for r in (self.history or []) if r.name in saved}
-		if set(saved) - set(current):
-			bad(_("Booking history cannot be deleted."))
-		for name, old in saved.items():
-			new = current[name]
-			for field in HISTORY_FIELDS:
-				if _norm(old.get(field)) != _norm(new.get(field)):
-					bad(_("Booking history cannot be changed."))
 
 	def _fill_kind_and_session(self):
 		if not self.kind and self.event_type:
@@ -136,14 +122,6 @@ class SchedulerBooking(Document):
 
 def _stamp(value) -> str:
 	return get_datetime(value).strftime("%Y-%m-%d %H:%M:%S")
-
-
-def _norm(value):
-	if value in (None, ""):
-		return ""
-	if hasattr(value, "year") and hasattr(value, "hour"):
-		return _stamp(value)
-	return str(value)
 
 
 def on_doctype_update():

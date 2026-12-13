@@ -9,7 +9,7 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from benchpress_scheduler.engine import tasks
+from benchpress_scheduler.engine import history, tasks
 from benchpress_scheduler.tests import factory
 
 BOOKING = "Scheduler Booking"
@@ -173,8 +173,8 @@ class TestTasks(IntegrationTestCase):
 		self.assertGreaterEqual(out["expired"], 1)
 		self.assertEqual(frappe.db.get_value(BOOKING, p.name, "status"), "Expired")
 		self.assertEqual(frappe.db.get_value(BOOKING, fresh.name, "status"), "Pending")
-		hist = frappe.get_doc(BOOKING, p.name).history[-1]
-		self.assertEqual((hist.action, hist.actor), ("expired", "system"))
+		hist = history.get_entries(frappe.get_doc(BOOKING, p.name))[-1]
+		self.assertEqual((hist.action, hist.actor), ("expired", "Administrator"))
 		self.assertEqual(tasks.every_five_minutes()["expired"], 0)
 
 	# -- Completed ------------------------------------------------------------------------------------
@@ -189,8 +189,8 @@ class TestTasks(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value(BOOKING, old.name, "status"), "Completed")
 		self.assertEqual(frappe.db.get_value(BOOKING, running.name, "status"), "Confirmed")
 		self.assertEqual(frappe.db.get_value(BOOKING, fut.name, "status"), "Confirmed")
-		last = frappe.get_doc(BOOKING, old.name).history[-1]
-		self.assertEqual((last.action, last.actor), ("completed", "system"))
+		last = history.get_entries(frappe.get_doc(BOOKING, old.name))[-1]
+		self.assertEqual((last.action, last.actor), ("completed", "Administrator"))
 		# Completed frees nothing and keeps counting for round robin; a second run changes nothing
 		self.assertEqual(tasks.every_five_minutes()["completed"], 0)
 

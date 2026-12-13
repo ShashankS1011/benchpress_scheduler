@@ -8,7 +8,15 @@ import { reactive } from 'vue'
 
 const get = vi.fn()
 const post = vi.fn()
+const method = vi.fn()
 vi.mock('@/api', () => ({ api: { get: (...a: any[]) => get(...a), post: (...a: any[]) => post(...a) }, ApiError: class extends Error {} }))
+vi.mock('frappe-ui', () => ({
+  createResource: (options: { url: string }) => {
+    const call = (params: unknown) => method(options.url, params)
+    return { fetch: call, submit: call }
+  },
+}))
+vi.mock('@/lib/myHost', () => ({ getMyHost: () => Promise.resolve('H-ONE') }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 vi.mock('@/stores/session', () => ({ session: { isAdmin: false, host: { slug: 'one', timezone: 'UTC' } } }))
 const route = reactive<{ params: Record<string, string>; query: Record<string, string>; fullPath: string }>({ params: {}, query: {}, fullPath: '/event-types/new' })
@@ -83,8 +91,11 @@ describe('the editor on the template path', () => {
   beforeEach(() => {
     route.params = {}
     route.query = { template: 'intro-call' }
-    get.mockReset().mockImplementation((url: string) => Promise.resolve(url === 'host.get_event_defaults' ? { min_notice_minutes: 60, window_days: 30 } : []))
-    post.mockReset().mockResolvedValue(saved)
+    get.mockReset().mockImplementation((url: string) =>
+      Promise.resolve(url === 'host.get_event_defaults' ? { min_notice_minutes: 60, window_days: 30 } : url === 'host.get_event_type' ? saved : []),
+    )
+    post.mockReset()
+    method.mockReset().mockImplementation((url: string) => Promise.resolve(url === 'frappe.client.insert' ? { name: saved.name } : []))
     replace.mockClear()
   })
   afterEach(() => document.body.replaceChildren())
@@ -101,11 +112,12 @@ describe('the editor on the template path', () => {
     expect((slugInput as HTMLInputElement).value).toBe('intro-call')
     q('[data-testid=save]')!.click()
     await flushPromises()
-    expect(post).toHaveBeenCalledTimes(1)
-    const [method, args] = post.mock.calls[0]
-    expect(method).toBe('host.save_event_type')
-    expect(args.event_type.title).toBe('Intro call')
-    expect('slug' in args.event_type).toBe(false)
+    const inserts = method.mock.calls.filter(([url]) => url === 'frappe.client.insert')
+    expect(inserts).toHaveLength(1)
+    const { doc } = inserts[0][1]
+    expect(doc).toMatchObject({ doctype: 'Scheduler Event Type', owner_kind: 'Host', host: 'H-ONE', title: 'Intro call' })
+    expect('slug' in doc).toBe(false)
+    expect(get).toHaveBeenCalledWith('host.get_event_type', { name: 'ET-9' })
     expect(replace).toHaveBeenCalled()
     expect(q('[data-testid=slug-prefix]')?.textContent).toContain('intro-call-2')
   })
@@ -118,7 +130,8 @@ describe('the editor on the template path', () => {
     await flushPromises()
     q('[data-testid=save]')!.click()
     await flushPromises()
-    expect(post).toHaveBeenCalledTimes(1)
-    expect(post.mock.calls[0][1].event_type.slug).toBe('my-intro')
+    const inserts = method.mock.calls.filter(([url]) => url === 'frappe.client.insert')
+    expect(inserts).toHaveLength(1)
+    expect(inserts[0][1].doc.slug).toBe('my-intro')
   })
 })

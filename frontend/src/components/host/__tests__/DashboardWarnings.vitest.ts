@@ -50,6 +50,15 @@ describe('Dashboard warnings', () => {
     expect(both.get('[data-testid=scheduler-banner]').text()).toContain('Background jobs are off')
   })
 
+  it('background jobs that do not run (workers down): an admin only; paused and off win', () => {
+    expect(ids(show({ warnings: ['jobs_stalled'] }))).toEqual([])
+    const w = show({ warnings: ['jobs_stalled'], admin: true })
+    expect(w.get('[data-testid=scheduler-banner]').text()).toContain('Background jobs are not running')
+    expect(w.get('[data-testid=scheduler-banner]').text()).toContain('check the background workers')
+    const paused = show({ warnings: ['scheduler_paused', 'jobs_stalled'], admin: true })
+    expect(paused.get('[data-testid=scheduler-banner]').text()).toContain('Background jobs are paused')
+  })
+
   it('email not set up: staff get Set up email (Settings > Email, never Desk), a client admin writes to Benchpress, a host asks the site manager', () => {
     const host = show({ warnings: ['email_not_set_up'] })
     expect(host.get('[data-testid=email-banner]').text()).toContain('Waiting for a Scheduler admin in your workspace to set up email.')

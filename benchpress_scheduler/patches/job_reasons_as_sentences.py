@@ -6,6 +6,7 @@ new ones. Only exact old texts change (and the one old text with a number in it)
 reason stay as they are."""
 
 import frappe
+from frappe.utils import create_batch
 
 OLD_TO_NEW = {
 	"no mail for this action": "No email is sent for this change.",
@@ -49,16 +50,23 @@ OLD_TO_NEW = {
 }
 OLD_LIMIT = "recipient limit: 10 booking mails to this address in 24 hours"
 NEW_LIMIT = "Recipient limit reached: 10 booking emails to this address in 24 hours."
+NAMES_PER_UPDATE = 1000  # keeps the IN list of one UPDATE short
 
 
 def execute():
 	if not frappe.db.table_exists("Scheduler Job"):
 		return
 	J = frappe.qb.DocType("Scheduler Job")
-	# BINARY: MariaDB compares case-insensitively, and a new sentence must not match an old text (Postgres is exact)
-	exact = "binary reason=%s" if frappe.db.db_type == "mariadb" else "reason=%s"
-	for old, new in {**OLD_TO_NEW, OLD_LIMIT: NEW_LIMIT}.items():
-		frappe.db.sql(f"update `tabScheduler Job` set reason=%s where {exact}", (new, old))  # nosemgrep
+	renames = {**OLD_TO_NEW, OLD_LIMIT: NEW_LIMIT}
+	# MariaDB compares case-insensitively, and a new sentence must not match an old text: keep exact matches only
+	rows = frappe.qb.from_(J).select(J.name, J.reason).where(J.reason.isin(list(renames))).run(as_dict=True)
+	names_by_reason: dict[str, list[str]] = {}
+	for row in rows:
+		if row.reason in renames:
+			names_by_reason.setdefault(row.reason, []).append(row.name)
+	for old, names in names_by_reason.items():
+		for batch in create_batch(names, NAMES_PER_UPDATE):
+			frappe.qb.update(J).set(J.reason, renames[old]).where(J.name.isin(batch)).run()
 	for prefix in ("nothing to send to Google for '", "nothing to send to Zoho for '", "nothing to send to Zoho Calendar for '"):
 		rows = frappe.qb.from_(J).select(J.name, J.reason).where(J.reason.like(prefix + "%")).run(as_dict=True)
 		for r in rows:

@@ -45,8 +45,19 @@ describe('colour input', () => {
 
 // T-45 (ux): Branding on the kit, the live preview on brandVars, the saved state on the page.
 
-const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
-vi.mock('@/api', () => ({ api: apiMock, ApiError: class ApiError extends Error { data: any; constructor(m: string, d?: any) { super(m); this.data = d } } }))
+// Scheduler Branding is read and saved through frappe-ui's document resource (frappe.client)
+const docMock = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }))
+vi.mock('@/api', () => ({ api: { get: vi.fn(), post: vi.fn() }, ApiError: class ApiError extends Error { data: any; constructor(m: string, d?: any) { super(m); this.data = d } } }))
+vi.mock('frappe-ui', () => ({
+  createDocumentResource: () => {
+    const resource: any = {
+      doc: null,
+      reload: async () => (resource.doc = await docMock.get()),
+      setValue: { submit: async (values: unknown) => (resource.doc = await docMock.set(values)) },
+    }
+    return resource
+  },
+}))
 vi.mock('@/stores/branding', () => ({ updateBranding: vi.fn() }))
 
 describe('BrandForm on the kit (T-45)', () => {
@@ -95,8 +106,8 @@ describe('BrandForm on the kit (T-45)', () => {
 describe('Branding page (T-45)', () => {
   const record = { organisation_name: 'Demo Co', short_name: '', logo: '', logo_dark: '', favicon: '', primary_color: '#4361EE', accent_color: '#3D9C94', email_footer_text: '' }
   async function page() {
-    apiMock.get.mockResolvedValue({ ...record })
-    apiMock.post.mockImplementation(async (_m: string, a: any) => ({ ...record, ...a.branding }))
+    docMock.get.mockResolvedValue({ ...record })
+    docMock.set.mockImplementation(async (values: any) => ({ ...record, ...values }))
     const Branding = (await import('@/pages/host/Branding.vue')).default
     const w = mount(Branding, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
     await flushPromises()
@@ -134,8 +145,8 @@ describe('Branding page (T-45)', () => {
     expect(w.get('[data-testid=branding-status]').text()).toBe('Unsaved changes')
     await w.get('[data-testid=branding-form]').trigger('submit')
     await flushPromises()
-    expect(apiMock.post).toHaveBeenCalledTimes(1)
-    const sent = apiMock.post.mock.calls[0][1].branding
+    expect(docMock.set).toHaveBeenCalledTimes(1)
+    const sent = docMock.set.mock.calls[0][0]
     expect(sent.organisation_name).toBe('Demo Co Consulting')
     expect('accent_color' in sent).toBe(false)
     expect('logo' in sent).toBe(false)
@@ -147,13 +158,13 @@ describe('Branding page (T-45)', () => {
     w.unmount()
   })
   it('an empty name or a bad colour blocks the save, with the message by the field', async () => {
-    apiMock.post.mockClear()
+    docMock.set.mockClear()
     const w = await page()
     await w.get('[data-testid=f-org-name]').setValue('  ')
     await w.get('[data-testid=hex-primary_color]').setValue('red')
     await w.get('[data-testid=branding-form]').trigger('submit')
     await flushPromises()
-    expect(apiMock.post).not.toHaveBeenCalled()
+    expect(docMock.set).not.toHaveBeenCalled()
     expect(w.text()).toContain('Enter the organisation name.')
     expect(w.get('[data-testid=colour-primary_color]').text()).toContain('#RRGGBB')
     expect((w.get('[data-testid=f-org-name]').element as HTMLInputElement).value).toBe('  ')

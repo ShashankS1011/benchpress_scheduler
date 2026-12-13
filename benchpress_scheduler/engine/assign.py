@@ -41,6 +41,7 @@ from collections.abc import Iterable
 from datetime import datetime
 
 import frappe
+from frappe.utils import get_weekday, unique
 
 from benchpress_scheduler.engine import tz as _tz
 
@@ -53,26 +54,15 @@ BOOKING = "Scheduler Booking"
 BOOKING_HOST = "Scheduler Booking Host"
 ROUND_ROBIN, LOAD_BALANCING = "Round Robin", "Load Balancing"
 METHODS = (ROUND_ROBIN, LOAD_BALANCING)
-WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 OPEN_STATUSES = ("Pending", "Confirmed")
 OWNING_ROLES = ("Assigned", "Organizer")
 
 
 # ------------------------------------------------------------------------------------------- pure parts
-def _unique(order: Iterable[str]) -> list[str]:
-	seen: set[str] = set()
-	out = []
-	for h in order:
-		if h and h not in seen:
-			seen.add(h)
-			out.append(h)
-	return out
-
-
 def round_robin(order: Iterable[str], free: Iterable[str], pointer: str | None) -> str | None:
 	"""Frappe's get_user_round_robin over the free hosts: start at the host after `pointer` (wrapping), or at the
 	first host when there is no pointer or it is not in `order`, and take the first host who is free."""
-	order = _unique(order)
+	order = unique(filter(None, order))
 	free = set(free or ())
 	if not order:
 		return None
@@ -88,7 +78,7 @@ def load_balancing(order: Iterable[str], free: Iterable[str], counts: dict[str, 
 	"""Frappe's get_user_load_balancing over the free hosts: the fewest open meetings; a stable sort, so the host
 	higher in `order` wins a tie."""
 	free = set(free or ())
-	candidates = [h for h in _unique(order) if h in free]
+	candidates = [h for h in unique(filter(None, order)) if h in free]
 	if not candidates:
 		return None
 	return sorted(candidates, key=lambda h: int(counts.get(h) or 0))[0]
@@ -120,12 +110,12 @@ def meeting_weekday(start_utc: datetime, zone_name: str | None) -> str:
 		zone = _tz.zone(zone_name or "UTC")
 	except Exception:
 		zone = _tz.zone("UTC")
-	return WEEKDAYS[_tz.utc_to_local(_tz.naive_utc(start_utc), zone).weekday()]
+	return get_weekday(_tz.utc_to_local(_tz.naive_utc(start_utc), zone))
 
 
 # ------------------------------------------------------------------------------------------------ reads
 def workspace_zone() -> str:
-	return frappe.db.get_single_value("Scheduler Settings", "default_timezone") or "UTC"
+	return frappe.get_cached_doc("Scheduler Settings").default_timezone or "UTC"
 
 
 def rules_for(event_type: str) -> list[str]:
@@ -206,7 +196,7 @@ def _load_rules(event_type: str, names: list[str]) -> list[dict]:
 				"question_key": (r.question_key or "").strip().lower(),
 				"answer_values": answer_lines(r.answer_values),
 				"days": [d for d in days.get(r.name, []) if d],
-				"hosts": _unique(hosts.get(r.name, [])),
+				"hosts": unique(filter(None, hosts.get(r.name, []))),
 				"last_host": r.last_host,
 			}
 		)
@@ -217,7 +207,7 @@ def _load_rules(event_type: str, names: list[str]) -> list[dict]:
 def open_meeting_counts(hosts: Iterable[str], now: datetime) -> dict[str, int]:
 	"""Upcoming meetings per host over every event type: bookings Pending or Confirmed that start after `now`,
 	where the host is the one the booking belongs to (Assigned or Organizer). A group session counts once."""
-	hosts = _unique(hosts)
+	hosts = unique(filter(None, hosts))
 	counts = {h: 0 for h in hosts}
 	if not hosts:
 		return counts
@@ -263,7 +253,7 @@ def _rule_fits(rule: dict, weekday: str, answers: dict) -> bool:
 
 
 def _rotating_order(ev) -> list[str]:
-	return _unique(r.host for r in ev.get("hosts") or [] if (r.role or "Fixed") == "Rotating")
+	return unique([r.host for r in ev.get("hosts") or [] if r.host and (r.role or "Fixed") == "Rotating"])
 
 
 def pick_host(

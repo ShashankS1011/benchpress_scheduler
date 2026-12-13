@@ -14,6 +14,7 @@ from frappe.tests import IntegrationTestCase
 
 from benchpress_scheduler.api import report_cache, reports
 from benchpress_scheduler.engine import booking as engine
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import slots, validation
 from benchpress_scheduler.jobs import health
 from benchpress_scheduler.setup import install
@@ -203,8 +204,8 @@ class TestPassC(IntegrationTestCase):
 			doc = frappe.get_doc(BOOKING, b.name)
 			self.assertEqual(doc.status, "Expired")
 			self.assertEqual([h.lock_key for h in doc.hosts], [None])
-			self.assertEqual([h.idx for h in doc.history], list(range(1, len(doc.history) + 1)))
-			self.assertEqual((doc.history[-1].action, doc.history[-1].actor, doc.history[-1].from_start_utc), ("expired", "system", b.start_utc))
+			last = history.get_entries(doc)[-1]
+			self.assertEqual((last.action, last.actor, last.from_start_utc), ("expired", "Administrator", b.start_utc))
 			jobs = frappe.get_all("Scheduler Job", filters={"booking": b.name, "action": "cancelled"}, pluck="kind")
 			self.assertIn("mail", jobs)
 			self.assertIsNotNone(slots.find_slot(self.ev_pending.name, b.start_utc), "the slot is free again")
@@ -255,7 +256,8 @@ class TestPassC(IntegrationTestCase):
 		self.assertLess(len(log), 14, "\n".join(log))  # before: about 19 statements for the one booking
 		doc = frappe.get_doc(BOOKING, old.name)
 		self.assertEqual(doc.status, "Completed")
-		self.assertEqual((doc.history[-1].action, doc.history[-1].actor), ("completed", "system"))
+		last = history.get_entries(doc)[-1]
+		self.assertEqual((last.action, last.actor), ("completed", "Administrator"))
 		self.assertEqual([h.lock_key for h in doc.hosts], [None])
 		self.assertEqual(frappe.db.get_value(BOOKING, running.name, "status"), "Confirmed")
 		self.assertEqual(engine.complete_finished(now=now, names=[old.name, running.name]), 0)

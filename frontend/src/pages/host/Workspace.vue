@@ -6,7 +6,10 @@
 // one-line admin note (ADM-06). "Save" at the end with "Saved" beside it (workspace-saved), no toast. Errors show by
 // their field (UiForm), typed values stay. The server validates again; hosts get /forbidden from the router and 403
 // from the API (the forbidden state). The six states go through UiDataState.
+// Saved through frappe.client: the Scheduler Settings controller names every wrong field (sched_error data.fields).
+// The activity log's days are the Scheduler Job row of Frappe's Log Settings, which only a System Manager may change.
 import { computed, onMounted, ref, watch } from 'vue'
+import { createDocumentResource, createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import {
   UiAlertDialog,
@@ -26,7 +29,7 @@ import {
   stateOf,
 } from '@/components/ui'
 import { __, plural } from '@/i18n'
-import { api, ApiError, schedFetcher } from '@/api'
+import { ApiError, schedFetcher } from '@/api'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/lib/toast'
 import { zoneOptions } from '@/lib/zones'
@@ -43,6 +46,23 @@ interface Form {
   embed_allowed_origins: string
   log_retention_days: string
 }
+const SETTINGS = 'Scheduler Settings'
+const LOG_SETTINGS = 'Log Settings'
+const JOB = 'Scheduler Job'
+const DEFAULT_LOG_DAYS = 7
+
+interface LogRow {
+  name?: string
+  ref_doctype: string
+  days: number
+}
+
+const settingsDoc = createDocumentResource<Record<string, any>>({ doctype: SETTINGS, name: SETTINGS, auto: false })
+const logDoc = createDocumentResource<{ logs_to_clear?: LogRow[] }>({ doctype: LOG_SETTINGS, name: LOG_SETTINGS, auto: false })
+const logPermission = createResource<{ has_permission: boolean }>({ url: 'frappe.client.has_permission', method: 'GET' })
+/** Log Settings is Frappe's, System Manager only: the activity log field shows only to someone who may change it. */
+const canChangeLog = ref(false)
+
 const DEFAULTS: Form = {
   default_timezone: 'UTC',
   week_start: 'Monday',
@@ -81,11 +101,24 @@ function normalise(r: Record<string, any> | null | undefined): Form {
   }
 }
 
+function getLogDays(rows: LogRow[] | undefined): number {
+  return Number((rows || []).find((row) => row.ref_doctype === JOB)?.days) || DEFAULT_LOG_DAYS
+}
+
+async function loadLogDays(): Promise<number | null> {
+  const permission = await logPermission.submit({ doctype: LOG_SETTINGS, docname: LOG_SETTINGS, perm_type: 'write' })
+  canChangeLog.value = !!permission?.has_permission
+  if (!canChangeLog.value) return null
+  await logDoc.reload()
+  return getLogDays(logDoc.doc?.logs_to_clear)
+}
+
 async function load() {
   loading.value = true
   loadError.value = null
   try {
-    form.value = normalise(await api.get('admin.get_settings'))
+    const [, logDays] = await Promise.all([settingsDoc.reload(), loadLogDays()])
+    form.value = normalise({ ...settingsDoc.doc, log_retention_days: logDays ?? DEFAULT_LOG_DAYS })
     loaded.value = { ...form.value }
     status.value = 'idle'
   } catch (e) {
@@ -113,7 +146,8 @@ function validate(f: Form): Partial<Record<keyof Form, string>> {
   if (!f.default_timezone) e.default_timezone = __('Choose a time zone.')
   if (!/^\d{1,6}$/.test(f.default_min_notice_minutes.trim())) e.default_min_notice_minutes = __('Enter a whole number of minutes, 0 or more.')
   if (!/^\d{1,4}$/.test(f.default_window_days.trim()) || Number(f.default_window_days) < 1) e.default_window_days = __('Enter a whole number of days, 1 or more.')
-  if (!/^\d{1,2}$/.test(f.log_retention_days.trim()) || Number(f.log_retention_days) < 1 || Number(f.log_retention_days) > 90)
+  const days = f.log_retention_days.trim()
+  if (canChangeLog.value && (!/^\d{1,2}$/.test(days) || Number(days) < 1 || Number(days) > 90))
     e.log_retention_days = __('Enter a whole number of days from 1 to 90.')
   const url = f.privacy_policy_url.trim()
   if (url && !/^https:\/\/[^\s/]+\.[^\s/]+\S*$/i.test(url)) e.privacy_policy_url = __('Enter a full address starting with https://')
@@ -134,22 +168,19 @@ async function save() {
   }
   saving.value = true
   try {
-    const saved = await api.post('admin.save_settings', {
-      settings: {
-        default_timezone: f.default_timezone,
-        week_start: f.week_start,
-        time_format: f.time_format,
-        default_min_notice_minutes: Number(f.default_min_notice_minutes),
-        default_window_days: Number(f.default_window_days),
-        privacy_policy_url: f.privacy_policy_url.trim(),
-        consent_text: f.consent_text.trim(),
-        embed_allowed_origins: originLines(f.embed_allowed_origins).join('\n'),
-        log_retention_days: Number(f.log_retention_days),
-      },
+    await settingsDoc.setValue.submit({
+      default_timezone: f.default_timezone,
+      week_start: f.week_start,
+      time_format: f.time_format,
+      default_min_notice_minutes: Number(f.default_min_notice_minutes),
+      default_window_days: Number(f.default_window_days),
+      privacy_policy_url: f.privacy_policy_url.trim(),
+      consent_text: f.consent_text.trim(),
+      embed_allowed_origins: originLines(f.embed_allowed_origins).join('\n'),
     })
-    if (saved && typeof saved === 'object')
-      form.value = normalise({ ...f, ...saved, time_format: saved.time_format ?? f.time_format })
-    loaded.value = { ...form.value! }
+    const logDays = await saveLogDays(Number(f.log_retention_days))
+    form.value = normalise({ ...settingsDoc.doc, log_retention_days: logDays ?? f.log_retention_days })
+    loaded.value = { ...form.value }
     status.value = 'saved'
   } catch (e: any) {
     const fields = e instanceof ApiError ? e.data?.fields : null
@@ -160,8 +191,24 @@ async function save() {
     saving.value = false
   }
 }
+
+/** The Scheduler Job row of Log Settings; every other row goes back as it is. */
+async function saveLogDays(days: number): Promise<number | null> {
+  if (!canChangeLog.value) return null
+  const rows = logDoc.doc?.logs_to_clear || []
+  if (getLogDays(rows) === days && rows.some((row) => row.ref_doctype === JOB)) return days
+  const kept = rows.map((row) => ({ name: row.name, ref_doctype: row.ref_doctype, days: row.ref_doctype === JOB ? days : row.days }))
+  if (!kept.some((row) => row.ref_doctype === JOB)) kept.push({ name: undefined, ref_doctype: JOB, days })
+  try {
+    await logDoc.setValue.submit({ logs_to_clear: kept })
+  } catch (e) {
+    errors.value = { log_retention_days: errorMessage(e) }
+    throw e
+  }
+  return getLogDays(logDoc.doc?.logs_to_clear)
+}
 const notSaved = computed(() =>
-  fieldErrorCount.value || (saveError.value instanceof ApiError && Array.isArray(saveError.value.data?.fields) && saveError.value.data.fields.length)
+  fieldErrorCount.value || (saveError.value instanceof ApiError && saveError.value.data?.fields && Object.keys(saveError.value.data.fields).length)
     ? __('Not saved. Fix the fields marked above.')
     : __('Not saved. {0}', [errorMessage(saveError.value)]),
 )
@@ -295,6 +342,7 @@ async function resetDemo() {
         <!-- Owner, 12 Dec 2026: the Activity log keeps 7 days by default. -->
         <UiPanel :title="__('Activity log')">
           <UiInput
+            v-if="canChangeLog"
             :model-value="form.log_retention_days"
             name="log_retention_days"
             :label="__('Keep the activity log for')"
@@ -305,6 +353,9 @@ async function resetDemo() {
             data-testid="f-log-days"
             @update:model-value="set('log_retention_days', $event)"
           />
+          <p v-else class="text-sm text-ink-2" data-testid="log-days-staff-only">
+            {{ __('Only a System Manager can change how long the activity log is kept.') }}
+          </p>
         </UiPanel>
 
         <UiPanel :title="__('What invitees see')">
