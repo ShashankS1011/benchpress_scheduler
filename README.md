@@ -146,6 +146,7 @@ All screenshots show invented demo data, in the default dark theme.
 | | |
 |---|---|
 | **[User guide](https://github.com/Venkateshvenki404224/benchpress_scheduler/wiki)** | Step-by-step pages with annotated screenshots, for admins, hosts, team managers and customers |
+| **[How-to videos](docs/VIDEOS.md)** | Four narrated, captioned walkthroughs: create an event type, create a team, set up round robin, and how it all works. Also behind every **Watch how** button in the app |
 | **[Getting started](https://github.com/Venkateshvenki404224/benchpress_scheduler/wiki/Getting-started)** | Sign in, find your way around, and get ready in five steps |
 | [First week as the admin](https://github.com/Venkateshvenki404224/benchpress_scheduler/wiki/Your-first-week-as-the-workspace-admin) | The order to set a workspace up: brand, defaults, people, hours |
 | [Integrations](docs/INTEGRATIONS.md) | Google setup, redirect addresses and scopes |
