@@ -80,6 +80,8 @@ _REACH_CHANGED = {
 	"on_update": ["benchpress_scheduler.api.report_cache.clear", "benchpress_scheduler.permissions.reset_reach_cache"],
 	"on_trash": ["benchpress_scheduler.api.report_cache.clear", "benchpress_scheduler.permissions.reset_reach_cache"],
 }
+# a host who is deleted, disabled or loses the Scheduler roles loses the Gmail sending connection they made
+_HOST_REMOVED = "benchpress_scheduler.integrations.gmail.remove_gmail_of_deleted_host"
 doc_events = {
 	"Email Account": {
 		# Frappe checks the mail server on save only when a password is set; check a no-sign-in relay too
@@ -89,7 +91,10 @@ doc_events = {
 	# without it Frappe's home page check clears home_page = product on the save that turns the page on
 	"Website Settings": {"before_validate": "benchpress_scheduler.landing.allow_home_page"},
 	# Settings › Profile saves the person's own User through frappe.client; before Frappe's validate clears new_password
-	"User": {"before_validate": "benchpress_scheduler.user_account.check_own_account"},
+	"User": {
+		"before_validate": "benchpress_scheduler.user_account.check_own_account",
+		"on_update": "benchpress_scheduler.integrations.gmail.remove_gmail_of_removed_user",
+	},
 	# the lock-out guard (sign_in_guard.py): Frappe guards only the System Settings path, and counts incomplete keys
 	"System Settings": {"before_validate": "benchpress_scheduler.sign_in_guard.check_system_settings"},
 	"Social Login Key": {
@@ -99,7 +104,7 @@ doc_events = {
 	"LDAP Settings": {"validate": "benchpress_scheduler.sign_in_guard.check_ldap_settings"},
 	"Scheduler Booking": _REPORTS_CHANGED,
 	"Scheduler Event Type": _REPORTS_CHANGED,
-	"Scheduler Host": _REACH_CHANGED,
+	"Scheduler Host": {**_REACH_CHANGED, "on_trash": [*_REACH_CHANGED["on_trash"], _HOST_REMOVED]},
 	"Scheduler Team": _REACH_CHANGED,
 }
 

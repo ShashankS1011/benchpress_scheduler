@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from benchpress_scheduler.engine.validation import FieldErrors, check_color, plain, safe_file_url
+from benchpress_scheduler.engine.validation import FieldErrors, check_color, is_site_file, plain, safe_file_url
 
 IMAGE = re.compile(r"\.(png|jpe?g|gif|webp|svg|ico)$", re.I)
 IMAGE_FIELDS = (("logo", "Logo"), ("logo_dark", "Logo for dark mode"), ("favicon", "Favicon"))
@@ -22,7 +22,7 @@ class SchedulerBranding(Document):
 	def on_update(self):
 		from benchpress_scheduler.notify.account_mail import sync_app_name
 
-		sync_app_name()  # Frappe's own email subjects ("Login To {0}") use Website Settings app_name
+		sync_app_name(self.organisation_name)  # Frappe's own email subjects ("Login To {0}") use Website Settings app_name
 
 	def get_field_errors(self) -> dict:
 		"""Clean the values in place and return {fieldname: message} for every value that is wrong."""
@@ -40,13 +40,13 @@ class SchedulerBranding(Document):
 		return errors
 
 	def check_organisation_name(self):
-		# names end up in page titles and mail subjects: no angle brackets at all
-		self.organisation_name = remove_angle_brackets(plain(self.organisation_name, 80, "Organisation name", required=True))
+		# names end up in page titles and mail subjects: no angle brackets, and no quotes that could close an attribute
+		self.organisation_name = remove_markup_characters(plain(self.organisation_name, 80, "Organisation name", required=True))
 		if not self.organisation_name:
 			frappe.throw(_("Organisation name is required."))
 
 	def check_short_name(self):
-		short_name = remove_angle_brackets(plain(self.short_name, 24, "Short name"))
+		short_name = remove_markup_characters(plain(self.short_name, 24, "Short name"))
 		self.short_name = short_name or (self.organisation_name or "")[:24]
 
 	def check_image(self, fieldname: str, label: str):
@@ -65,8 +65,8 @@ class SchedulerBranding(Document):
 
 
 def is_site_image(url: str) -> bool:
-	return url.startswith(("/files/", "/assets/")) and ".." not in url and bool(IMAGE.search(url.split("?")[0]))
+	return is_site_file(url, ("/files/", "/assets/")) and bool(IMAGE.search(url.split("?")[0]))
 
 
-def remove_angle_brackets(text: str) -> str:
-	return " ".join(text.replace("<", "").replace(">", "").split())
+def remove_markup_characters(text: str) -> str:
+	return " ".join(text.translate(str.maketrans("", "", "<>\"`")).split())

@@ -10,6 +10,7 @@ import frappe
 from benchpress_scheduler.api import booking_reads as reads
 from benchpress_scheduler.api._common import ADMIN_ROLE, HOST_ROLE, email_ready, invalid, require_role
 from benchpress_scheduler.engine.slots import signed_in_users
+from benchpress_scheduler.engine.validation import HOST_PHOTO_PREFIXES, is_site_file
 
 # -- hosts ----------------------------------------------------------------------------------------------
 
@@ -26,7 +27,7 @@ def _host_dict(row, teams: list[str] | None = None, upcoming: dict | None = None
 		"display_name": row.display_name,
 		"slug": row.slug,
 		"timezone": row.timezone,
-		"photo": row.get("photo") or "",
+		"photo": row.get("photo") if is_site_file(row.get("photo"), HOST_PHOTO_PREFIXES) else "",
 		"is_active": 1 if row.is_active else 0,
 		"user_enabled": 1 if row.user in enabled else 0,
 		"upcoming": int(upcoming.get(row.name, 0)),

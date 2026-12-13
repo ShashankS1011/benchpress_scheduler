@@ -123,6 +123,19 @@ run `bench build --app benchpress_scheduler`.
   `LastWayInError` (HTTP 417). Only a provider the sign-in page shows counts (on, client ID, base address and a
   stored secret). "Allow people to create an account" moved from Settings › System to Settings › Sign-in.
 
+### Security (audit run-1)
+
+- **Seat answer.** A repeat request for a seat in a group session now answers what a new booking would get (pending on an approval event, no join link, one seat fewer) and a full session answers "no longer available" to everybody. It no longer shows a holder's confirmed seat or join link. The answer's token still opens nothing, so an address that holds a seat can be told from a new one; run Turnstile in production (see THREAT-MODEL.md, residual risks).
+- A signed-in user without a Scheduler role can no longer change their own password, username or enabled flag through `PUT /api/resource/User/<self>`; only name, photo and time zone are accepted (System Managers are not limited). Passwords go through the change-password form, which asks for the old one.
+- Webhook deliveries read at most 64 KiB of the receiver's answer, within one deadline of the read timeout, so a receiver can no longer hold a worker with an endless or trickling body.
+- Removing a team member and adding that member to one of the team's event types at the same moment can no longer leave the removed host bookable: both saves now lock the team and read its members and event types with locking reads (MariaDB). In the rare race the second save waits and may be refused, or may hit a lock timeout and need a retry.
+- The demo loader writes the webhook secret to a fresh owner-only file and no longer follows a symlink at `/tmp/sched-demo-webhook.secret`.
+- **Reschedule token.** The slot list no longer opens for the token of a cancelled or ended booking.
+- **Host photo.** A host photo must be a file of this site; a link to another site is refused on save, guests and staff screens no longer receive one, and a migrate patch clears the ones already stored.
+- **Branding.** Double quotes and backticks are removed from the organisation and short names. Saving the branding now updates Website Settings `app_name` in the same save (it used to write the previous name). A logo path with an encoded `..` is refused in the mail logo and in Branding.
+- **Upcoming counts.** On the event type list, a team member who is not a manager sees the count of their own upcoming bookings, not the team's total.
+- **Gmail of a removed host.** Disabling a host's user, removing their Scheduler roles or deleting the host removes the Gmail connection they made, mail is never sent from such an account, and a migrate patch switches off the accounts of hosts removed before this update. Mail for their bookings goes out from the default account with Reply-To.
+
 ### Changed
 
 - **New look.** One calm design for the host app and the booking pages: warm neutrals, one accent colour used only

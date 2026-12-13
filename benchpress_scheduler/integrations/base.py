@@ -233,6 +233,24 @@ def error_for_response(response: requests.Response, method: str = "", url: str =
 	)
 
 
+def read_capped_body(response: requests.Response, limit: int, deadline_seconds: float) -> None:
+	"""Keep at most ``limit`` bytes of the body, within one total deadline, and close the connection."""
+	deadline = time.monotonic() + deadline_seconds
+	body = bytearray()
+	try:
+		# read1 returns as soon as any bytes arrive; iter_content blocks until a full chunk, so a trickle never hit the deadline
+		while chunk := response.raw.read1(8192):
+			body.extend(chunk)
+			if len(body) >= limit:
+				break
+			if time.monotonic() > deadline:
+				raise requests.Timeout("response body deadline")
+	finally:
+		response.close()
+	response._content = bytes(body[:limit])
+	response._content_consumed = True
+
+
 def http_request(
 	method: str,
 	url: str,
@@ -248,6 +266,7 @@ def http_request(
 	max_wait: float = MAX_WAIT_SECONDS,
 	raise_for_status: bool = True,
 	allow_redirects: bool = False,
+	max_response_bytes: int | None = None,
 	sleep=time.sleep,
 ) -> requests.Response:
 	"""The one HTTP call every adapter uses.
@@ -256,6 +275,9 @@ def http_request(
 	* 429 (and 503 that sends Retry-After): wait ``Retry-After`` seconds if the header is there,
 	  else ``backoff_base * 2**attempt``, never more than ``max_wait``; up to ``max_retries`` retries.
 	* Redirects are not followed unless asked.
+	* ``max_response_bytes`` reads at most that many bytes of the body, all within the read timeout as one deadline
+	  (a slow trickle is a timeout), then closes the connection; the response keeps the truncated body. The deadline
+	  covers the body only: slow headers stay bounded by the caller's job timeout.
 	* Network errors and error statuses become ``ProviderError`` with a redacted message
 	  (``raise_for_status=False`` returns the response for 4xx/5xx, so a caller can read a 207).
 	"""
@@ -275,7 +297,10 @@ def http_request(
 					data=data,
 					timeout=timeout,
 					allow_redirects=allow_redirects,
+					stream=max_response_bytes is not None,
 				)
+				if max_response_bytes is not None:
+					read_capped_body(response, max_response_bytes, timeout[1])
 			except requests.Timeout as e:
 				raise ProviderError("timeout", True, f"{method} {_safe_url(url)} timed out: {type(e).__name__}") from None
 			except requests.RequestException as e:
@@ -285,6 +310,7 @@ def http_request(
 			retry_after = _parse_retry_after(response.headers.get("Retry-After"))
 			if status == 429 or (status == 503 and retry_after is not None):
 				if attempt < max_retries:
+					response.close()
 					wait = retry_after if retry_after is not None else backoff_base * (2**attempt)
 					sleep(min(wait, max_wait))
 					attempt += 1

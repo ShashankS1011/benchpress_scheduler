@@ -26,6 +26,7 @@
   <a href="https://github.com/Venkateshvenki404224/benchpress_scheduler/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Venkateshvenki404224/benchpress_scheduler?color=0F8C80"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
   <a href="https://github.com/frappe/frappe/tree/version-16"><img alt="Frappe v16" src="https://img.shields.io/badge/Frappe-v16-0089FF"></a>
+  <a href="#security"><img alt="Security audit: cloudflare/security-audit-skill, December 2026" src="https://img.shields.io/badge/security%20audit-security--audit--skill%20%C2%B7%20Dec%202026-F38020"></a>
 </p>
 
 Benchpress Scheduler is a booking product built on the [Frappe Framework](https://github.com/frappe/frappe). Hosts and teams publish meeting types, set their hours and share a link. Customers pick a time on a clean, branded page without an account, and get a confirmation with a calendar invite, a video link and links to reschedule or cancel.
@@ -218,6 +219,12 @@ More detail: [Assignment rules](docs/ASSIGNMENT-RULES.md).
 
 > [!NOTE]
 > The Google integration is built from Google's API documentation and checked against its documented responses. Benchpress makes the first connection together with each client. Details: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
+## Security
+
+In December 2026 the whole app was audited with Cloudflare's open-source [security-audit skill](https://github.com/cloudflare/security-audit-skill): a review of every unit of code, a second independent check of each finding, and passes across units, over the lifecycle of sessions and tokens, over every entry point, the dependencies and the git history. Findings whose deciding step lies in Frappe were checked against the Frappe 16 source and tested on a running site. Every confirmed finding is fixed, each with a regression test. The exception is three low-severity limits that come from accepting bookings without verifying the booker's email address; [Cloudflare Turnstile](docs/OPERATIONS.md) mitigates them, so turn it on in production.
+
+The audit is a careful review of the code, not a guarantee. Please report a vulnerability privately to **venkateshvenki404224@gmail.com**, not in a public issue.
 
 ## Contributing
 

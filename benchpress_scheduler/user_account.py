@@ -1,7 +1,7 @@
 """The rules for a person changing their own User (Settings › Profile saves it through frappe.client).
 
 Frappe lets every user write their own User at permission level 0: their password without the old one, `enabled`,
-`username`, the sessions and IP rules, social logins and more. A host or a Scheduler Admin changes only their name,
+`username`, the sessions and IP rules, social logins and more. Anyone but a System Manager changes only their name,
 photo and time zone here, so any other change is refused; a password goes through Frappe's `update_password`, which
 asks for the old one. The check runs before Frappe's own `validate`, which clears `new_password` and fills derived
 fields such as `full_name`.
@@ -19,7 +19,6 @@ from benchpress_scheduler.engine.validation import FieldErrors, known_zone
 
 MAX_NAME = 140
 ACCOUNT_FIELDS = frozenset({"first_name", "last_name", "user_image", "time_zone"})
-SCHEDULER_ROLES = frozenset({"Scheduler Host", "Scheduler Admin"})
 
 
 def check_own_account(user, method=None):
@@ -36,8 +35,7 @@ def check_own_account(user, method=None):
 
 
 def check_only_account_fields_changed(user):
-	roles = set(frappe.get_roles())
-	if "System Manager" in roles or not roles & SCHEDULER_ROLES:
+	if "System Manager" in frappe.get_roles():
 		return
 	before = user.get_doc_before_save()
 	changed = [

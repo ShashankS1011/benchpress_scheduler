@@ -1,4 +1,7 @@
+import http.server
 import json
+import threading
+import time
 import unittest
 
 import requests
@@ -117,6 +120,52 @@ class TestHttpRequest(unittest.TestCase):
 		self.assertEqual(r.json(), {"ok": True})
 		self.assertEqual(seen["timeout"], (5, 10))
 		self.assertFalse(seen["allow_redirects"])
+
+	@responses.activate
+	def test_a_capped_request_stops_reading_at_the_limit(self):
+		responses.add(responses.POST, self.URL, body=b"x" * 100_000, status=500)
+		response = http_request("POST", self.URL, max_response_bytes=1000, raise_for_status=False)
+		self.assertEqual((response.status_code, len(response.content), len(response.text)), (500, 1000, 1000))
+
+	def test_a_capped_request_that_trickles_past_the_deadline_is_a_timeout(self):
+		"""A real socket: one byte at a time under a Content-Length, so a blocking read of a full chunk never returns."""
+		stop = threading.Event()
+
+		class Trickle(http.server.BaseHTTPRequestHandler):
+			def do_POST(self):
+				self.send_response(200)
+				self.send_header("Content-Length", "100000")
+				self.end_headers()
+				try:
+					while not stop.is_set():
+						self.wfile.write(b"x")
+						self.wfile.flush()
+						time.sleep(0.1)
+				except OSError:
+					pass
+
+			def log_message(self, *args):
+				pass
+
+		server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Trickle)
+		server.daemon_threads = True
+		threading.Thread(target=server.serve_forever, daemon=True).start()
+		self.addCleanup(server.server_close)
+		self.addCleanup(server.shutdown)
+		self.addCleanup(stop.set)
+		started = time.monotonic()
+		with self.assertRaises(ProviderError) as caught:
+			http_request(
+				"POST", f"http://127.0.0.1:{server.server_port}/", max_response_bytes=10_000_000, timeout=(1, 1.5), max_retries=0
+			)
+		elapsed = time.monotonic() - started
+		self.assertEqual(caught.exception.code, "timeout")
+		self.assertLess(elapsed, 4)
+
+	@responses.activate
+	def test_an_uncapped_request_reads_the_whole_body(self):
+		responses.add(responses.GET, self.URL, body=b"y" * 100_000)
+		self.assertEqual(len(http_request("GET", self.URL).content), 100_000)
 
 	@responses.activate
 	def test_429_honours_retry_after_then_succeeds(self):

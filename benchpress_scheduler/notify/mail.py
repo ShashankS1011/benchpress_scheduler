@@ -202,14 +202,13 @@ def _settings() -> dict:
 
 def _logo_size(path: str):
 	"""(width, height) in px of a logo the site serves from /files/, or None when it cannot be read."""
-	if not path.startswith("/files/") or ".." in path:
+	file = _served_path(path) if path.startswith("/files/") else None
+	if not file:
 		return None
 	try:
-		from urllib.parse import unquote
-
 		from PIL import Image
 
-		with Image.open(frappe.get_site_path("public", unquote(path.split("?")[0]).lstrip("/"))) as image:
+		with Image.open(file) as image:
 			return image.size
 	except Exception:
 		return None
@@ -488,8 +487,14 @@ def sender_for(host: dict | None, *, outgoing=None) -> tuple[str, str | None]:
 	the site has no outgoing account to use."""
 	from frappe.email.doctype.email_account.email_account import EmailAccount
 
+	from benchpress_scheduler.integrations.gmail import is_for_removed_host
+
 	host_email = ics.clean_address((host or {}).get("email"))
 	account = outgoing or EmailAccount.find_outgoing(match_by_email=host_email or None)
+	if account and is_for_removed_host(account):  # the Gmail of a host who was disabled or lost the role
+		account = EmailAccount.find_outgoing()
+		if account and is_for_removed_host(account):
+			account = None
 	if not account or not account.email_id:
 		raise ProviderError("no_outgoing_email", False, "Email is not set up")
 	name = display_name((host or {}).get("display_name")) or display_name(frappe.db.get_default("site_name") or "")

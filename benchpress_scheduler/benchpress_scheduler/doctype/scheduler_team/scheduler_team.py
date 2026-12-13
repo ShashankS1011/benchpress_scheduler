@@ -16,6 +16,34 @@ MAX_MEMBERS = 200
 NEEDS_HOSTS = ("Collective", "Round robin")
 
 
+def get_locked_event_types(team: str, kinds: tuple | None = None) -> list:
+	"""The team's event types with a locking read: an event type save that is adding a member's row has taken the team
+	lock first, and a plain read here would not see its rows from this save's older snapshot."""
+	event_type = frappe.qb.DocType("Scheduler Event Type")
+	query = (
+		frappe.qb.from_(event_type)
+		.select(event_type.name, event_type.title, event_type.kind)
+		.where((event_type.owner_kind == "Team") & (event_type.team == team))
+	)
+	if kinds:
+		query = query.where(event_type.kind.isin(list(kinds)))
+	return query.for_update().run(as_dict=True)
+
+
+def get_locked_event_hosts(event_types: list) -> list:
+	"""The host rows of those event types, with a locking read for the same reason as `get_locked_event_types`."""
+	if not event_types:
+		return []
+	host = frappe.qb.DocType("Scheduler Event Host")
+	return (
+		frappe.qb.from_(host)
+		.select(host.parent, host.host, host.role)
+		.where((host.parenttype == "Scheduler Event Type") & host.parent.isin(event_types))
+		.for_update()
+		.run(as_dict=True)
+	)
+
+
 class SchedulerTeam(UniqueFieldErrors, Document):
 	UNIQUE_FIELD_MESSAGES = {"slug": "This slug is already taken."}
 
@@ -81,17 +109,9 @@ class SchedulerTeam(UniqueFieldErrors, Document):
 		a Collective or Round robin type with no host (or no rotating host) and name those types."""
 		if not self.removed_hosts:
 			return
-		event_types = frappe.get_all(
-			"Scheduler Event Type",
-			filters={"owner_kind": "Team", "team": self.name, "kind": ("in", NEEDS_HOSTS)},
-			fields=["name", "title", "kind"],
-		)
+		event_types = get_locked_event_types(self.name, NEEDS_HOSTS)
 		hosts_by_event_type: dict[str, list] = {}
-		for row in frappe.get_all(
-			"Scheduler Event Host",
-			filters={"parenttype": "Scheduler Event Type", "parent": ("in", [event.name for event in event_types] or [""])},
-			fields=["parent", "host", "role"],
-		):
+		for row in get_locked_event_hosts([event.name for event in event_types]):
 			hosts_by_event_type.setdefault(row.parent, []).append(row)
 		broken = []
 		for event in event_types:
@@ -112,7 +132,7 @@ class SchedulerTeam(UniqueFieldErrors, Document):
 		removed = getattr(self, "removed_hosts", None)
 		if not removed:
 			return
-		event_types = frappe.get_all("Scheduler Event Type", filters={"owner_kind": "Team", "team": self.name}, pluck="name")
+		event_types = [event.name for event in get_locked_event_types(self.name)]
 		if event_types:
 			frappe.db.delete(
 				"Scheduler Event Host",

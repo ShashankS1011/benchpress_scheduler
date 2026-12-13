@@ -9,7 +9,15 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from benchpress_scheduler.engine.validation import FieldErrors, check_slug, check_timezone, plain, safe_file_url
+from benchpress_scheduler.engine.validation import (
+	HOST_PHOTO_PREFIXES,
+	FieldErrors,
+	check_slug,
+	check_timezone,
+	is_site_file,
+	plain,
+	safe_file_url,
+)
 from benchpress_scheduler.unique_fields import UniqueFieldErrors
 
 TIME_FORMATS = {"12h": "12 h", "24h": "24 h"}
@@ -58,6 +66,9 @@ class SchedulerHost(UniqueFieldErrors, Document):
 
 	def check_photo(self):
 		self.photo = safe_file_url(self.photo, "Photo")
+		# a link to another site would be loaded by every viewer; a value that is already stored is kept, as in Branding
+		if self.photo and self.has_value_changed("photo") and not is_site_file(self.photo, HOST_PHOTO_PREFIXES):
+			frappe.throw(_("Photo must be a file you uploaded."))
 
 	def check_timezone(self):
 		self.timezone = check_timezone(self.timezone, "Time zone")

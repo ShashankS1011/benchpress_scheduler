@@ -34,6 +34,7 @@ TEST_EVENT = "booking.test"
 ACTION_EVENT = {"created": "booking.created", "rescheduled": "booking.rescheduled", "cancelled": "booking.cancelled", "test": TEST_EVENT}
 PAUSE_AFTER = 6
 TIMEOUT = (5, 10)
+MAX_RESPONSE_BYTES = 64 * 1024  # only a 200 character excerpt is ever kept
 EXCERPT_CHARS = 200
 SCOPES = ("Workspace", "Team", "Event Type")
 USER_AGENT = "Benchpress-Scheduler-Webhooks/1"
@@ -147,13 +148,15 @@ def post(url: str, secret: str, body: bytes, event: str, delivery_id: str):
 	headers = {
 		"Content-Type": "application/json",
 		"User-Agent": USER_AGENT,
+		"Accept-Encoding": "identity",  # the cap then counts the bytes on the wire
 		"Benchpress-Event": event,
 		"Benchpress-Delivery": delivery_id,
 		"Benchpress-Signature": signing.sign(secret, body),
 	}
 	check_target(url)  # at send, not only at save: DNS can change
 	return ssrf.safe_request(
-		"POST", url, data=body, headers=headers, timeout=TIMEOUT, max_retries=0, raise_for_status=False
+		"POST", url, data=body, headers=headers, timeout=TIMEOUT, max_retries=0, raise_for_status=False,
+		max_response_bytes=MAX_RESPONSE_BYTES,
 	)
 
 

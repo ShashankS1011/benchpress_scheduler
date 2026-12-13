@@ -6,7 +6,9 @@
 * ``finish`` reads the address from Gmail ``users/me/profile`` with the new access token. The caller never sends
   an address. It creates (or replaces) the host's Email Account for that address: OAuth, smtp.gmail.com:587.
   A mail sent for a host picks that account through ``Email Account.email_id == host user email`` (notify.mail).
-* ``disconnect`` deletes the caller's Email Account and the Token Cache.
+* ``disconnect`` deletes the caller's Email Account and the Token Cache. It also runs when the user is disabled or
+  loses every Scheduler role (``remove_gmail_of_removed_user``) and when their host is deleted; ``is_for_removed_host``
+  keeps a sending account of such a user out of use even when it is still there (a host removed before that rule).
 * The live OAuth SMTP send is UNVERIFIED (L3): see docs/INTEGRATIONS.md.
 
 Variables holding a secret or token carry ``token`` in the name (rule 8.1-13).
@@ -152,3 +154,42 @@ def disconnect(user: str) -> dict:
 		frappe.delete_doc("Token Cache", token_cache.name, force=True, ignore_permissions=True)  # plan 8.2: own token
 	frappe.local.outgoing_email_account = {}
 	return mail_state(user)
+
+
+def get_scheduler_roles(doc) -> set:
+	from benchpress_scheduler.permissions import APP_ROLES
+
+	return {row.role for row in doc.get("roles") or []} & set(APP_ROLES)
+
+
+def remove_gmail_of_removed_user(doc, method=None) -> None:
+	"""`User.on_update`: a user who is disabled or holds no Scheduler role any more loses the Gmail connection they made
+	(Email Account and Token Cache). A pause (`is_active = 0` on the host) is not a removal. The document in memory is
+	looked at first, so the saves of other users cost no query: only a change of `enabled` or of the roles of a user
+	without a Scheduler role gets as far as `disconnect`."""
+	if doc.enabled and get_scheduler_roles(doc):
+		return
+	before = doc.get_doc_before_save()
+	if not before or (before.enabled == doc.enabled and get_scheduler_roles(before) == get_scheduler_roles(doc)):
+		return
+	disconnect(doc.name)
+
+
+def remove_gmail_of_deleted_host(doc, method=None) -> None:
+	"""`Scheduler Host.on_trash`."""
+	if doc.user:
+		disconnect(doc.user)
+
+
+def is_for_removed_host(account) -> bool:
+	"""True for an Email Account `finish` made whose user is disabled or holds no Scheduler role: mail must not go out
+	from it. Other accounts cost no query."""
+	user = getattr(account, "connected_user", None)
+	if not user or getattr(account, "auth_method", None) != "OAuth":
+		return False
+	name = frappe.db.get_value(CONNECTED_APP, {"provider_name": google.CONNECTED_APP_PROVIDER_NAME}, "name")
+	if not name or account.connected_app != name:
+		return False
+	from benchpress_scheduler.permissions import APP_ROLES
+
+	return not frappe.db.get_value("User", user, "enabled") or not set(frappe.get_roles(user)) & set(APP_ROLES)

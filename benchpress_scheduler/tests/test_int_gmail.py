@@ -8,6 +8,7 @@ The live OAuth SMTP send is UNVERIFIED (L3, docs/INTEGRATIONS.md). Fixtures reus
 
 import email
 import json
+from unittest import mock
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -236,3 +237,116 @@ class TestDisconnect(GmailCase):
 		self.as_user(H1)
 		api.disconnect_mail()
 		self.assertTrue(frappe.db.exists("Email Account", {"email_id": H2}))
+
+
+class TestRemovedHost(GmailCase):
+	"""X-7df4cfd20a: the Gmail connection of a host who is removed goes with them, and is not used while it is still there."""
+
+	def account(self, user=H1):
+		return frappe.db.exists("Email Account", {"connected_user": user})
+
+	def token(self, user=H1):
+		return frappe.db.exists("Token Cache", f"{google.CONNECTED_APP_NAME}-{user}")
+
+	def change_user(self, user=H1, **changes):
+		self.addCleanup(self.restore_user, user)
+		doc = frappe.get_doc("User", user)
+		roles = changes.pop("roles", None)
+		doc.update(changes)
+		if roles is not None:
+			doc.set("roles", [{"role": role} for role in roles])
+		doc.save(ignore_permissions=True)
+
+	@staticmethod
+	def restore_user(user):
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc("User", user)
+		doc.enabled = 1
+		doc.set("roles", [{"role": "Scheduler Host"}])
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()  # nosemgrep
+
+	def test_disabling_the_user_removes_their_gmail_account_and_token(self):
+		self.connect()
+		self.as_user("Administrator")
+		self.change_user(enabled=0)
+		self.assertFalse(self.account())
+		self.assertFalse(self.token())
+
+	def test_removing_the_scheduler_role_removes_their_gmail_account(self):
+		self.connect()
+		self.as_user("Administrator")
+		self.change_user(roles=[])
+		self.assertFalse(self.account())
+		self.assertFalse(self.token())
+
+	def test_deleting_the_host_removes_their_gmail_account(self):
+		gone = "t19.gone@example.com"
+		base.make_user(gone, ["Scheduler Host"])
+		host = base.make_host(gone, "t19-gone", display_name="Demo Gone", timezone="UTC")
+		self.addCleanup(lambda: frappe.delete_doc("User", gone, force=True, ignore_permissions=True))
+		self.connect(address="t19.gone.mail@example.com", user=gone)
+		self.assertTrue(self.account(gone))
+		self.as_user("Administrator")
+		frappe.delete_doc("Scheduler Host", host.name, force=True, ignore_permissions=True)
+		self.assertFalse(self.account(gone))
+		self.assertFalse(self.token(gone))
+
+	def test_saving_an_active_host_user_keeps_their_gmail_account(self):
+		self.connect()
+		self.as_user("Administrator")
+		self.change_user(first_name="Renamed")
+		self.assertTrue(self.account())
+		self.assertTrue(self.token())
+
+	def test_saving_a_user_without_a_scheduler_role_runs_no_disconnect(self):
+		self.as_user("Administrator")
+		self.change_user(roles=[])
+		with mock.patch.object(gmail, "disconnect") as disconnect:
+			doc = frappe.get_doc("User", H1)
+			doc.first_name = "Again"
+			doc.save(ignore_permissions=True)
+		disconnect.assert_not_called()
+
+	def test_mail_for_a_disabled_host_goes_out_from_the_default_account(self):
+		self.default_account("t19.default@example.com", default_outgoing=1)
+		self.connect()
+		frappe.db.set_value("User", H1, "enabled", 0)  # a removal that never went through a User save
+		self.addCleanup(frappe.db.set_value, "User", H1, "enabled", 1)
+		self.assertTrue(self.account())
+		sender, reply_to = mail.sender_for({"email": H1, "display_name": "Demo Host One"})
+		self.assertIn("t19.default@example.com", sender)
+		self.assertNotIn(H1, sender)
+		self.assertEqual(reply_to, H1)
+
+	def test_mail_is_refused_when_the_default_account_is_itself_a_removed_hosts_gmail(self):
+		self.connect()
+		frappe.db.set_value("Email Account", {"connected_user": H1}, "default_outgoing", 1)
+		frappe.db.set_value("User", H1, "enabled", 0)  # a removal that never went through a User save
+		self.addCleanup(frappe.db.set_value, "User", H1, "enabled", 1)
+		with self.assertRaises(mail.ProviderError) as caught:
+			mail.sender_for({"email": H1, "display_name": "Demo Host One"})
+		self.assertEqual(caught.exception.code, "no_outgoing_email")
+
+	def test_the_patch_removes_the_gmail_of_a_removed_host_and_leaves_others(self):
+		from benchpress_scheduler.patches import disable_gmail_of_removed_hosts
+
+		self.connect()
+		self.connect(address="t19.second.mail@example.com", user=H2)
+		frappe.db.set_value("User", H1, "enabled", 0)  # removed before the hook existed
+		self.addCleanup(frappe.db.set_value, "User", H1, "enabled", 1)
+		disable_gmail_of_removed_hosts.execute()
+		self.assertFalse(self.account(H1))
+		self.assertFalse(self.token(H1))
+		self.assertEqual(frappe.db.get_value("Email Account", {"connected_user": H2}, "enable_outgoing"), 1)
+		self.assertTrue(self.token(H2))
+
+	def test_a_host_the_patch_cleaned_can_connect_gmail_again(self):
+		from benchpress_scheduler.patches import disable_gmail_of_removed_hosts
+
+		self.connect()
+		frappe.db.set_value("User", H1, "enabled", 0)
+		disable_gmail_of_removed_hosts.execute()
+		frappe.db.set_value("User", H1, "enabled", 1)
+		self.assertEqual(self.connect()["state"], "host_mailbox")
+		self.assertEqual(frappe.db.get_value("Email Account", {"connected_user": H1}, "enable_outgoing"), 1)

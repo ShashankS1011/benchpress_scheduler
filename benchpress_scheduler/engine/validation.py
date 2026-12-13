@@ -7,7 +7,7 @@ and our own API alike. Errors are frappe.ValidationError (HTTP 417) with a plain
 import re
 from datetime import UTC, datetime
 from functools import lru_cache
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from zoneinfo import available_timezones
 
 import frappe
@@ -202,6 +202,30 @@ def safe_file_url(value, label: str) -> str:
 	if value.startswith(("/files/", "/private/files/", "/assets/")) or value.startswith("https://"):
 		return value
 	bad(_("{0} is not a valid file.").format(_(label)))
+
+
+def is_site_file(value: str, prefixes: tuple[str, ...]) -> bool:
+	"""True for a path of this site under one of ``prefixes``. The path is URL-decoded (until it stops changing)
+	before ``..`` is refused as a path segment, because the browser and the web server decode it too: ``/files/%2e%2e/x``
+	leaves the folder. ``/files/a..b.png`` is a file name, not a step up."""
+	value = str(value or "")
+	for _ in range(3):
+		decoded = unquote(value)
+		if decoded == value:
+			break
+		value = decoded
+	return value.startswith(prefixes) and ".." not in re.split(r"[/\\?#]", value)
+
+
+HOST_PHOTO_PREFIXES = ("/files/", "/private/files/", "/assets/benchpress_scheduler/")
+PUBLIC_PHOTO_PREFIXES = ("/files/", "/assets/benchpress_scheduler/demo/")
+
+
+def site_photo(value) -> str:
+	"""The photo or logo a guest may be given: a public file of this site, else "". A private file would 403 for a
+	guest anyway."""
+	value = str(value or "")
+	return value if is_site_file(value, PUBLIC_PHOTO_PREFIXES) else ""
 
 
 def check_location(location_type: str, value: str) -> str:
