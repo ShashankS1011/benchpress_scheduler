@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Wording fixes from the user-guide build report (section 6): plural counts, current zone names, the plain
-// Google / Zoho card for a Scheduler Admin, team owners a user may pick, and the reminder limit.
+// Google card for a Scheduler Admin, team owners a user may pick, and the reminder limit.
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
@@ -45,15 +45,14 @@ describe('time zone names', () => {
   })
 })
 
-const card = (o: Partial<Card> = {}): Card => ({ provider: 'google', scope: 'workspace', parts: ['calendar'], state: 'not_configured', account_label: '', verified_at: null, reason: '', redirect_uris: ['https://x/y'], dc: '', notes: 'Not yet tested with a real Google account.', ...o })
+const card = (o: Partial<Card> = {}): Card => ({ provider: 'google', scope: 'workspace', parts: ['calendar'], state: 'not_configured', account_label: '', verified_at: null, reason: '', redirect_uris: ['https://x/y'], notes: 'Not yet tested with a real Google account.', ...o })
 
-describe('plain Google / Zoho card for a Scheduler Admin', () => {
-  // T-35: ux spec 44 §3 (Google and Zoho cards, admin who is not a System Manager) replaced the onboarding sentence:
+describe('plain Google card for a Scheduler Admin', () => {
+  // T-35: ux spec 44 §3 (the Google card, admin who is not a System Manager) replaced the onboarding sentence:
   // the admin now reads "Not configured" and who adds the keys. Only that line may say "keys"; it still names nobody.
   it('says Not configured and who adds the keys, never developer words', () => {
     expect(plainBadge(card()).label).toBe('Not configured')
     expect(plainLine(card())).toBe('A System Manager adds these keys (Benchpress support on a hosted site). Until then hosts see Not configured.')
-    expect(plainLine(card({ provider: 'zoho', state: 'not_connected' }))).toBe("You sign in on Zoho's page, then come back here.")
     expect(plainLine(card({ state: 'not_connected' }))).toBe('Each host connects their own Google account on this page.')
     expect(plainBadge(card({ state: 'connected' })).label).toBe(badgeOf('connected').label)
     for (const s of ['not_configured', 'not_connected', 'connected', 'error', 'needs_reauth']) {

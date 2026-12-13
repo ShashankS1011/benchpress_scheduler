@@ -115,12 +115,12 @@ describe('UiRadioGroup', () => {
     w = mount(UiRadioGroup, {
       attachTo: document.body,
       props: { modelValue: 'b', label: 'Save new bookings as', error: 'Pick one', options: [{ value: 'a', label: 'Lead' }, { value: 'b', label: 'Contact' }] },
-      attrs: { 'data-testid': 'crm-mode' },
+      attrs: { 'data-testid': 'booking-mode' },
     })
-    const root = w.get('[data-testid="crm-mode"]')
+    const root = w.get('[data-testid="booking-mode"]')
     const group = root.get('[role="radiogroup"]')
     expect(document.getElementById(group.attributes('aria-labelledby')!)?.textContent).toBe('Save new bookings as')
-    expect(group.attributes('aria-describedby')).toBe(w.get('[data-testid="crm-mode-error"]').attributes('id'))
+    expect(group.attributes('aria-describedby')).toBe(w.get('[data-testid="booking-mode-error"]').attributes('id'))
     const radios = w.findAll('[role="radio"]')
     expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(['false', 'true'])
   })

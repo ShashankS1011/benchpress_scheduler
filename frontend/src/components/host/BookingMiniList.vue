@@ -35,7 +35,6 @@ const grouped = computed(() => groupBySlot(props.rows as never[]) as (BookingRow
 const PLACES: Record<string, () => string> = {
   jitsi: () => __('Jitsi video call'),
   'google meet': () => __('Google Meet'),
-  'zoho meeting': () => __('Zoho Meeting'),
   'custom link': () => __('Video call link'),
   custom: () => __('Video call link'),
   phone: () => __('Phone call'),

@@ -1,15 +1,15 @@
 <script setup lang="ts">
-// The Google or Zoho key form (ux spec 44 section 6.9 "Key dialog"; plan 40 D-06). Shown to System Managers only:
-// the page opens it in KeysDialog, and the server refuses anyone else (integrations.save_*_client). The client ID is
-// shown (it is public); the secret is write-only and always starts empty. Google: client ID + secret. Zoho: data
-// centre + client ID + secret. The setup links of PR #3 and the redirect addresses to register sit inside the form.
+// The Google key form (ux spec 44 section 6.9 "Key dialog"; plan 40 D-06). Shown to System Managers only:
+// the page opens it in KeysDialog, and the server refuses anyone else (integrations.save_google_client). The client ID
+// is shown (it is public); the secret is write-only and always starts empty. The setup links of PR #3 and the redirect
+// addresses to register sit inside the form.
 // After Save the parent closes the dialog and the card shows its new state; no toast (ux spec 44 section 10, row 5).
 import { computed, ref } from 'vue'
 import { __ } from '@/i18n'
-import { UiButton, UiForm, UiInput, UiSelect } from '@/components/ui'
+import { UiButton, UiForm, UiInput } from '@/components/ui'
 import { api, ApiError } from '@/api'
 import { errorMessage } from '@/lib/errors'
-import { ZOHO_DCS, type Card } from './state'
+import type { Card } from './state'
 import SetupLinks from './SetupLinks.vue'
 import RedirectUris from './RedirectUris.vue'
 
@@ -18,20 +18,14 @@ const emit = defineEmits<{ saved: [Card]; cancel: [] }>()
 
 const clientId = ref(props.card.client_id || '')
 const clientSecret = ref('')
-const dc = ref(props.card.dc || 'com')
 const saving = ref(false)
 const error = ref('')
 const saveError = ref<unknown>(null)
-const isZoho = computed(() => props.card.provider === 'zoho')
 const saved = computed(() => props.card.state !== 'not_configured')
-const dcOptions = ZOHO_DCS.map((d) => ({ value: d.value, label: d.label }))
 const secretHelp = computed(() =>
   [saved.value ? __('A secret is saved. Type a new one to replace it.') : '', __('The secret is write-only. It is never shown again after you save.')]
     .filter(Boolean)
     .join(' '),
-)
-const redirectHeading = computed(() =>
-  props.card.provider === 'google' ? __('Redirect addresses to register in Google Cloud') : __('Redirect address to register in Zoho'),
 )
 
 async function save() {
@@ -43,9 +37,10 @@ async function save() {
   }
   saving.value = true
   try {
-    const args: Record<string, any> = { client_id: clientId.value.trim(), client_secret: clientSecret.value.trim() }
-    if (isZoho.value) args.dc = String(dc.value)
-    const card = await api.post<Card>(isZoho.value ? 'integrations.save_zoho_client' : 'integrations.save_google_client', args)
+    const card = await api.post<Card>('integrations.save_google_client', {
+      client_id: clientId.value.trim(),
+      client_secret: clientSecret.value.trim(),
+    })
     clientId.value = card?.client_id || clientId.value
     clientSecret.value = ''
     emit('saved', card)
@@ -62,14 +57,13 @@ async function save() {
 
 <template>
   <UiForm :summary="false" :server-error="saveError" class="grid gap-4" autocomplete="off" :data-testid="'client-form-' + card.provider" @submit="save">
-    <SetupLinks v-if="card.provider === 'google' || card.provider === 'zoho'" :provider="card.provider" :dc="String(dc)" />
-    <UiSelect v-if="isZoho" v-model="dc" :label="__('Data centre')" :options="dcOptions" :help="__('Use the region of the Zoho account your customer signs in with.')" data-testid="zoho-dc" />
+    <SetupLinks :provider="card.provider" />
     <UiInput v-model="clientId" name="client_id" :label="__('Client ID')" autocomplete="off" spellcheck="false" data-testid="client-id" />
     <UiInput v-model="clientSecret" name="client_secret" type="password" :label="__('Client secret')" :help="secretHelp" autocomplete="new-password" spellcheck="false" data-testid="client-secret" />
     <RedirectUris
       :uris="card.redirect_uris || []"
-      :heading="redirectHeading"
-      :help="card.provider === 'google' ? __('Register all of them on the same OAuth client.') : undefined"
+      :heading="__('Redirect addresses to register in Google Cloud')"
+      :help="__('Register all of them on the same OAuth client.')"
     />
     <p v-if="error" role="alert" class="text-sm font-medium text-danger" data-testid="client-error">
       <span class="lucide-circle-alert me-1.5 inline-block size-4 align-[-3px]" aria-hidden="true"></span>{{ error }}

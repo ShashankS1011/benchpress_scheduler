@@ -1,18 +1,18 @@
 <script setup lang="ts">
 // Integrations (ux spec 44 section 6.9; plan 40 S-11). Cards come from integrations.get_cards; the badge word comes
 // only from the card's `state` (state.ts), and "Connected" only for state `connected`.
-//  - "Your own accounts": every signed-in host's own Google and Zoho calendar cards and the booking email line.
-//  - "Workspace" (admins): the workspace Google, Zoho and Jitsi cards, Zoho CRM, Webhooks, Health and the Activity log.
-// Admin first (ADM-04 as changed by D-30, D-06): a host whose Google or Zoho keys are missing reads "Waiting for your
+//  - "Your own accounts": every signed-in host's own Google calendar card and the booking email line.
+//  - "Workspace" (admins): the workspace Google and Jitsi cards, Webhooks, Health and the Activity log.
+// Admin first (ADM-04 as changed by D-30, D-06): a host whose Google keys are missing reads "Waiting for your
 // admin" on that card, with the waiting line and what to ask for (ux spec 44 section 3.5), no admin's name and no
-// button that would fail; the setup store's `calendar_keys` (stores/setup.ts) says the same for both providers. The key
+// button that would fail; the setup store's `calendar_keys` (stores/setup.ts) says the same. The key
 // forms are for System Managers only (KeysDialog); a Scheduler Admin who is not one reads that a System Manager adds
 // the keys and gets "Copy request". The server checks every role again.
 // Disconnect asks through UiAlertDialog (section 9, row 8). No success toast (section 10): the card shows the result.
 // The six states go through UiDataState (loading: two card outlines per section after a second).
 // Short cards (owner, 11 Dec 2026): each card shows its name, badge, one line and buttons, and all cards in a row have
 // the same height. Longer settings open in a dialog: "Add keys" / "Replace keys" (KeysDialog, which also carries the
-// provider's "not yet tested with a real account" note), "CRM settings" on the Zoho card (CrmDialog) and "Manage webhooks" / "Set up webhooks" (WebhooksDialog).
+// provider's "not yet tested with a real account" note) and "Manage webhooks" / "Set up webhooks" (WebhooksDialog).
 import { settingsTo } from '@/lib/settingsLink'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -30,7 +30,6 @@ import IntegrationCard from '@/components/host/integrations/IntegrationCard.vue'
 import KeysDialog from '@/components/host/integrations/KeysDialog.vue'
 import KeysRequest from '@/components/host/integrations/KeysRequest.vue'
 import MailLine from '@/components/host/integrations/MailLine.vue'
-import CrmDialog from '@/components/host/integrations/CrmDialog.vue'
 import WebhooksDialog from '@/components/host/integrations/WebhooksDialog.vue'
 import HealthPanel from '@/components/host/integrations/HealthPanel.vue'
 import {
@@ -40,7 +39,6 @@ import {
   plainLine,
   waitingLines,
   type Card,
-  type CrmSettings as CrmSettingsData,
   type MailState,
 } from '@/components/host/integrations/state'
 import type { Webhook } from '@/components/host/integrations/WebhookDialog.vue'
@@ -48,14 +46,13 @@ import type { Webhook } from '@/components/host/integrations/WebhookDialog.vue'
 interface CardsData {
   cards: Card[]
   mail: MailState
-  crm_settings?: CrmSettingsData
 }
 
 const route = useRoute()
 const router = useRouter()
 const admin = computed(() => isAdmin())
 const staff = computed(() => isSystemManager())
-const keyed = (c: Card) => c.provider === 'google' || c.provider === 'zoho'
+const keyed = (c: Card) => c.provider === 'google'
 const data = ref<CardsData | null>(null)
 const loading = ref(true)
 const error = ref<unknown>(null)
@@ -114,7 +111,7 @@ async function loadWebhookCounts() {
 }
 
 const scopeOf = (c: Card) => c.scope || (admin.value ? 'workspace' : 'host')
-// Admin: workspace cards (Google keys, Zoho keys, Jitsi, Webhooks). Everyone with a host profile: own cards.
+// Admin: workspace cards (Google keys, Jitsi, Webhooks). Everyone with a host profile: own cards.
 const workspaceCards = computed(() => (admin.value ? (data.value?.cards || []).filter((c) => scopeOf(c) !== 'host') : []))
 const ownCards = computed(() => (data.value?.cards || []).filter((c) => scopeOf(c) === 'host' && c.provider !== 'webhooks'))
 const googleReady = computed(() => (data.value?.cards || []).some((c) => c.provider === 'google' && c.state !== 'not_configured'))
@@ -122,9 +119,8 @@ const showMail = computed(() => !!data.value?.mail && (!admin.value || !!session
 
 const canLink = (c: Card) => ['not_connected', 'needs_reauth'].includes(c.state)
 const linked = (c: Card) => c.state === 'connected' || c.state === 'error'
-/** A host's own Google or Zoho card while the keys are missing: "Waiting for your admin" (ux spec 44 section 3.5).
- * The setup store's `calendar_keys` (neither Google nor Zoho has keys) puts both cards in this state; a card whose own
- * provider has no keys while the other one has (`not_configured`, no `calendar_keys`) is in it too. */
+/** A host's own Google card while the keys are missing: "Waiting for your admin" (ux spec 44 section 3.5), either
+ * from the card's own `not_configured` or from the setup store's `calendar_keys`. */
 const waiting = (c: Card) =>
   !admin.value && keyed(c) && (c.state === 'not_configured' || (isWaitingOn('calendar_keys') && !canLink(c) && !linked(c)))
 
@@ -151,9 +147,9 @@ function workspaceLine(c: Card) {
 }
 /** Badge and line of an own card. */
 function ownBadge(c: Card) {
-  return waiting(c) ? { label: waitingLines(c.provider).label, tone: 'neutral' } : undefined
+  return waiting(c) ? { label: waitingLines().label, tone: 'neutral' } : undefined
 }
-// An admin's own Google or Zoho card while the keys are missing points once to the Workspace card below, where the
+// An admin's own Google card while the keys are missing points once to the Workspace card below, where the
 // keys go (48 M8): the badge and that card say the rest, so the line does not repeat "not set up".
 function ownLine(c: Card) {
   if (waiting(c)) return ''
@@ -161,12 +157,8 @@ function ownLine(c: Card) {
   if (keyed(c) && c.state === 'not_connected') return connectLine(c)
   return undefined
 }
-const connectLabel = (c: Card, scope: 'host' | 'workspace') =>
-  c.state === 'needs_reauth'
-    ? __('Sign in again')
-    : scope === 'workspace'
-      ? __('Connect {0}', [PROVIDER_NAME[c.provider] || c.provider])
-      : __('Connect {0} Calendar', [PROVIDER_NAME[c.provider] || c.provider])
+const connectLabel = (c: Card) =>
+  c.state === 'needs_reauth' ? __('Sign in again') : __('Connect {0} Calendar', [PROVIDER_NAME[c.provider] || c.provider])
 
 function replace(card: Card) {
   if (!data.value) return
@@ -228,10 +220,8 @@ function openKeys(c: Card) {
   keysCard.value = c
   keysOpen.value = true
 }
-// Zoho CRM and webhook dialogs (admins).
-const crmOpen = ref(false)
+// The webhook dialog (admins).
 const webhooksOpen = ref(false)
-const zohoLinked = computed(() => (data.value?.cards || []).some((c) => c.provider === 'zoho' && scopeOf(c) === 'workspace' && c.state === 'connected'))
 </script>
 
 <template>
@@ -267,8 +257,8 @@ const zohoLinked = computed(() => (data.value?.cards || []).some((c) => c.provid
           <span class="lucide-hourglass mt-0.5 size-4 shrink-0 text-ink-2" aria-hidden="true"></span>
           <div class="min-w-0 flex-1">
             <p class="font-semibold">{{ __('Waiting for your admin') }}</p>
-            <p>{{ __('Waiting for a Scheduler admin in your workspace to add the Google or Zoho keys.') }}</p>
-            <p class="mt-1 text-ink-2">{{ __('What to ask for: the Google or Zoho keys, so you can connect your calendar.') }}</p>
+            <p>{{ __('Waiting for a Scheduler admin in your workspace to add the Google keys.') }}</p>
+            <p class="mt-1 text-ink-2">{{ __('What to ask for: the Google keys, so you can connect your calendar.') }}</p>
           </div>
         </div>
       </template>
@@ -287,8 +277,8 @@ const zohoLinked = computed(() => (data.value?.cards || []).some((c) => c.provid
               >
                 <span class="lucide-hourglass mt-0.5 size-4 shrink-0 text-ink-2" aria-hidden="true"></span>
                 <div class="min-w-0 flex-1">
-                  <p>{{ waitingLines(c.provider).line }}</p>
-                  <p class="mt-1 text-ink-2">{{ waitingLines(c.provider).ask }}</p>
+                  <p>{{ waitingLines().line }}</p>
+                  <p class="mt-1 text-ink-2">{{ waitingLines().ask }}</p>
                 </div>
               </div>
               <CalendarSelect v-if="keyed(c) && c.state === 'connected' && c.calendars?.length" :provider="c.provider" :calendars="c.calendars" @saved="replace" />
@@ -302,7 +292,7 @@ const zohoLinked = computed(() => (data.value?.cards || []).some((c) => c.provid
                 <UiTooltip v-if="canLink(c)" :text="__('You are offline.')" :disabled="!connection.offline">
                   <UiButton
                     variant="primary"
-                    :label="connectLabel(c, 'host')"
+                    :label="connectLabel(c)"
                     :loading="busy === c.provider + 'host'"
                     :disabled="connection.offline"
                     data-testid="connect"
@@ -350,7 +340,7 @@ const zohoLinked = computed(() => (data.value?.cards || []).some((c) => c.provid
                   @click="webhooksOpen = true"
                 />
               </template>
-              <template v-else-if="keyed(c) && (staff || c.provider === 'zoho' || linked(c) || c.state === 'not_configured')" #actions>
+              <template v-else-if="keyed(c) && (staff || c.state === 'not_configured')" #actions>
                 <KeysRequest v-if="!staff && c.state === 'not_configured'" :provider="c.provider" />
                 <UiButton
                   v-if="staff"
@@ -359,29 +349,6 @@ const zohoLinked = computed(() => (data.value?.cards || []).some((c) => c.provid
                   :data-testid="'keys-open-' + c.provider"
                   @click="openKeys(c)"
                 />
-                <UiTooltip v-if="c.provider === 'zoho' && canLink(c)" :text="__('You are offline.')" :disabled="!connection.offline">
-                  <UiButton
-                    :variant="staff ? 'secondary' : 'primary'"
-                    :label="connectLabel(c, 'workspace')"
-                    :loading="busy === c.provider + 'workspace'"
-                    :disabled="connection.offline"
-                    data-testid="connect"
-                    @click="connect(c)"
-                  />
-                </UiTooltip>
-                <template v-if="linked(c)">
-                  <UiTooltip :text="__('You are offline.')" :disabled="!connection.offline">
-                    <UiButton
-                      :label="c.state === 'error' ? __('Test again') : __('Test')"
-                      :loading="busy === c.provider + 'workspace' && !disconnectOpen"
-                      :disabled="connection.offline"
-                      data-testid="test"
-                      @click="test(c)"
-                    />
-                  </UiTooltip>
-                  <UiButton variant="danger" :label="__('Disconnect')" data-testid="disconnect" @click="askDisconnect(c)" />
-                </template>
-                <UiButton v-if="c.provider === 'zoho'" :label="__('CRM settings')" data-testid="crm-open" @click="crmOpen = true" />
               </template>
             </IntegrationCard>
           </div>
@@ -390,10 +357,7 @@ const zohoLinked = computed(() => (data.value?.cards || []).some((c) => c.provid
     </UiDataState>
 
     <KeysDialog v-if="staff" v-model:open="keysOpen" :card="keysCard" @saved="replace" />
-    <template v-if="admin && data">
-      <CrmDialog v-model:open="crmOpen" :settings="data.crm_settings" :linked="zohoLinked" @saved="(s: CrmSettingsData) => data && (data.crm_settings = s)" />
-      <WebhooksDialog v-model:open="webhooksOpen" @count="(n: number) => (webhookCount = n)" @paused="(n: number) => (webhookPaused = n)" />
-    </template>
+    <WebhooksDialog v-if="admin && data" v-model:open="webhooksOpen" @count="(n: number) => (webhookCount = n)" @paused="(n: number) => (webhookPaused = n)" />
     <UiAlertDialog
       v-model:open="disconnectOpen"
       :title="__('Disconnect {0}?', [disconnectName])"

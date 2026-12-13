@@ -24,9 +24,9 @@ const UiTextarea = defineAsyncComponent(() => import('@/components/ui/UiTextarea
 const emailSettings = computed(() => settingsTo('email'))
 
 const TITLES: Record<StepKey, () => string> = {
-  // UX-R: the same step names as app/README.md and admin-first.md (plan 40 section 6.4); either key set is enough.
+  // UX-R: the same step names as app/README.md and admin-first.md (plan 40 section 6.4).
   email: () => __('Outgoing email account'),
-  integrations: () => __('Google or Zoho keys'),
+  integrations: () => __('Google keys'),
   branding: () => __('Branding'),
   people: () => __('People'),
   teams: () => __('Teams'),
@@ -41,7 +41,7 @@ const REQUESTS: Partial<Record<StepKey, () => string>> = {
     ),
   integrations: () =>
     __(
-      'Our Benchpress Scheduler workspace at {0} needs Google or Zoho keys so hosts can connect their calendars. Add the client ID and secret on the Integrations page of Benchpress Scheduler. That page lists the redirect addresses to register with the provider.',
+      'Our Benchpress Scheduler workspace at {0} needs Google keys so hosts can connect their calendars. Add the client ID and secret on the Integrations page of Benchpress Scheduler. That page lists the redirect addresses to register with the provider.',
       [site],
     ),
 }
@@ -83,15 +83,10 @@ function lines(s: SetupStep): string[] {
         ? [__('Add the outgoing email account in Settings, Email. Until then no confirmations, reminders or invitations are sent.')]
         : [__('Until a System Manager adds an outgoing email account, no confirmations, reminders or invitations are sent. Emails that wait go out once it works.')]
     case 'integrations': {
-      if (kind === 'done') {
-        const g = !!s.detail.google
-        const z = !!s.detail.zoho
-        const which = g && z ? __('Google and Zoho') : g ? __('Google') : __('Zoho')
-        return [__('{0} keys are saved. Hosts can connect their calendars.', [which])]
-      }
+      if (kind === 'done') return [__('Google keys are saved. Hosts can connect their calendars.')]
       return s.can_do
-        ? [__('Add the Google or Zoho keys so hosts can connect their calendars. Until then hosts see Not configured on Google and Zoho. Jitsi video links work without keys.')]
-        : [__('A System Manager adds the Google or Zoho keys. Until then hosts see Not configured on Google and Zoho. Jitsi video links work without keys.')]
+        ? [__('Add the Google keys so hosts can connect their calendars. Until then hosts see Not configured on Google. Jitsi video links work without keys.')]
+        : [__('A System Manager adds the Google keys. Until then hosts see Not configured on Google. Jitsi video links work without keys.')]
     }
     case 'branding':
       return kind === 'done'

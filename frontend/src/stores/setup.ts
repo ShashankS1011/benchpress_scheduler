@@ -20,7 +20,7 @@ export type StepKey = 'email' | 'integrations' | 'branding' | 'people' | 'teams'
 
 export interface WaitingOn {
   key: WaitingKey
-  /** Who does it: a System Manager (email account, Google and Zoho keys) or a Scheduler Admin. Never a person. */
+  /** Who does it: a System Manager (email account, Google keys) or a Scheduler Admin. Never a person. */
   by: SetupBy
 }
 

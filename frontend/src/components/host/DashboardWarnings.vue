@@ -118,7 +118,7 @@ const failedLine = computed(() =>
       <span class="lucide-hourglass mt-0.5 size-4 shrink-0 text-ink-2" aria-hidden="true"></span>
       <div class="min-w-0 flex-1">
         <p class="font-semibold">{{ __('Waiting for your admin') }}</p>
-        <p>{{ __('Waiting for a Scheduler admin in your workspace to add the Google or Zoho keys.') }}</p>
+        <p>{{ __('Waiting for a Scheduler admin in your workspace to add the Google keys.') }}</p>
         <p class="mt-1 text-ink-2">{{ __('Until then you cannot connect your calendar. Jitsi video links work now.') }}</p>
       </div>
       <UiButton variant="quiet" size="sm" icon="lucide-x" class="-me-2 -mt-1 shrink-0 text-ink-2" :aria-label="__('Dismiss')" data-testid="dismiss-calendar-keys" @click="dismiss('calendar-keys', '1')" />

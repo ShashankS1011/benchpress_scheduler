@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// Location tab (44-ux-spec.md section 6.2). Jitsi works with no setup. Google Meet and Zoho Meeting stay off
+// Location tab (44-ux-spec.md section 6.2). Jitsi works with no setup. Google Meet stays off
 // ("Connect first") until the server says the caller can use them (integrations.get_location_options). While the
-// workspace waits for a Scheduler admin to add the Google or Zoho keys (host.get_setup_state `calendar_keys`), they
+// workspace waits for a Scheduler admin to add the Google keys (host.get_setup_state `calendar_keys`), they
 // say so instead, without naming anyone (section 3.6, D-30). A link opens Integrations.
 import { settingsTo } from '@/lib/settingsLink'
 import { __ } from '@/i18n'
@@ -20,12 +20,11 @@ const props = defineProps<{ form: EventTypeForm; errors: FieldErrors; options: L
 const META: Record<LocationType, { label: string; help: string; icon: string; provider?: string }> = {
   Jitsi: { label: __('Jitsi video'), help: __('No setup needed.'), icon: 'lucide-video' },
   'Google Meet': { label: __('Google Meet'), help: __('A Meet link is added to each booking.'), icon: 'lucide-video', provider: 'Google' },
-  'Zoho Meeting': { label: __('Zoho Meeting'), help: __('A Zoho Meeting link is added to each booking.'), icon: 'lucide-video', provider: 'Zoho' },
   'In person': { label: __('In person'), help: __('Meet at an address.'), icon: 'lucide-map-pin' },
   Phone: { label: __('Phone call'), help: __('You or the invitee calls.'), icon: 'lucide-phone' },
   'Custom link': { label: __('Custom link'), help: __('Paste a link to any meeting room.'), icon: 'lucide-link' },
 }
-const ORDER: LocationType[] = ['Jitsi', 'Google Meet', 'Zoho Meeting', 'In person', 'Phone', 'Custom link']
+const ORDER: LocationType[] = ['Jitsi', 'Google Meet', 'In person', 'Phone', 'Custom link']
 
 const waitingKeys = computed(() => isWaitingOn('calendar_keys'))
 function selectable(t: LocationType): boolean {
@@ -71,9 +70,9 @@ const fallbackOptions = [
       data-testid="f-location"
       @update:model-value="(v: string) => (form.location_type = v as LocationType)"
     />
-    <p v-if="optionsError" class="text-sm text-ink-2" role="status">{{ __('Could not check your connections. Google Meet and Zoho Meeting stay off for now.') }}</p>
+    <p v-if="optionsError" class="text-sm text-ink-2" role="status">{{ __('Could not check your connections. Google Meet stays off for now.') }}</p>
     <p v-if="anyBlocked && !waitingKeys" class="text-sm text-ink-2" data-testid="connect-note">
-      {{ __('Google Meet and Zoho Meeting need a connection.') }}
+      {{ __('Google Meet needs a connection.') }}
       <UiLink :to="settingsTo('integrations')">{{ __('Open Integrations') }}</UiLink>
     </p>
 

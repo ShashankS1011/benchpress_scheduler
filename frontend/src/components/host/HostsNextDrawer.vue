@@ -23,7 +23,7 @@ const open = defineModel<boolean>('open', { required: true })
       </li>
       <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 text-sm text-ink">
         <span class="text-ink-2 tabular-nums" aria-hidden="true">3</span>
-        <span>{{ __('Connect their calendar, in Integrations. This step appears once the Google or Zoho keys are saved.') }}</span>
+        <span>{{ __('Connect their calendar, in Integrations. This step appears once the Google keys are saved.') }}</span>
       </li>
       <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 text-sm text-ink">
         <span class="text-ink-2 tabular-nums" aria-hidden="true">4</span>

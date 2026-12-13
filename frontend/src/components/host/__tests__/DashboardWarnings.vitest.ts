@@ -32,12 +32,12 @@ describe('Dashboard warnings', () => {
 
   it('shows background jobs off and other hosts calendars to an admin only', () => {
     const warnings = ['scheduler_off', 'calendars_need_reconnect']
-    const alerts = { calendars_to_reconnect: [{ display_name: 'Demo Host Two', provider: 'Zoho' }] }
+    const alerts = { calendars_to_reconnect: [{ display_name: 'Demo Host Two', provider: 'Google' }] }
     expect(ids(show({ warnings, alerts }))).toEqual([])
     const w = show({ warnings, alerts, admin: true })
     expect(w.get('[data-testid=scheduler-banner]').text()).toContain('Background jobs are off')
     expect(w.get('[data-testid=calendars-banner]').text()).toContain('1 host must connect their calendar again')
-    expect(w.get('[data-testid=calendars-banner]').text()).toContain('Demo Host Two (Zoho)')
+    expect(w.get('[data-testid=calendars-banner]').text()).toContain('Demo Host Two (Google)')
   })
 
   it('background jobs that are paused: their own words, an admin only; off wins over paused', () => {
@@ -78,7 +78,7 @@ describe('Dashboard warnings', () => {
   })
 
   it('only the email alarm is an alert; the other warnings are status messages', () => {
-    const w = show({ warnings: ['email_not_set_up', 'calendar_needs_reconnect', 'mail_failed', 'scheduler_off'], alerts: { mail_failed: 1, calendar_provider: 'Zoho' }, admin: true })
+    const w = show({ warnings: ['email_not_set_up', 'calendar_needs_reconnect', 'mail_failed', 'scheduler_off'], alerts: { mail_failed: 1, calendar_provider: 'Google' }, admin: true })
     expect(w.findAll('[role=alert]').map((e) => e.attributes('data-testid'))).toEqual(['email-banner'])
   })
 })

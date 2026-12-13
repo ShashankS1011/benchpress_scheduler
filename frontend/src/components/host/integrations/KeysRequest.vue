@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// "Copy request" on a workspace Google or Zoho card for a Scheduler Admin who is not a System Manager (ux spec 44
+// "Copy request" on the workspace Google card for a Scheduler Admin who is not a System Manager (ux spec 44
 // sections 3.2 step 2, 3.6 and 6.18; plan 40 D-06): puts the ready message for a System Manager on the clipboard. The
 // button reads "Request copied" for 4 s and the line under it says where to send it (polite). A blocked clipboard
 // shows the message in a read-only text area, selected, to copy by hand. No toast. Names nobody (D-30).
@@ -30,7 +30,7 @@ async function run() {
 <template>
   <div class="grid gap-2" :data-testid="'keys-request-' + props.provider">
     <!-- No aria-live wrapper round the button: a live region stays exposed while a dialog hides the page (Reka's
-         hideOthers keeps [aria-live]), so the button leaked out from under the Webhooks and Zoho CRM dialogs. The
+         hideOthers keeps [aria-live]), so the button leaked out from under the Webhooks dialog. The
          "Send it to ..." status line below already announces the copy. -->
     <span class="justify-self-start">
       <UiButton

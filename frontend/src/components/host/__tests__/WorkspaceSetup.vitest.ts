@@ -29,7 +29,7 @@ const story = (): WorkspaceState => ({
   ready: false,
   steps: [
     step('email', true, true, 'system_manager', false, { account: 'Demo outbox' }),
-    step('integrations', false, false, 'system_manager', false, { google: false, zoho: false }),
+    step('integrations', false, false, 'system_manager', false, { google: false }),
     step('branding', false, true, 'scheduler_admin', true),
     step('people', true, true, 'scheduler_admin', true, { hosts: 4, invited: 2 }),
     step('teams', true, false, 'scheduler_admin', true, { teams: 1 }),
@@ -65,7 +65,7 @@ describe('Set up the workspace', () => {
     const keys = w.get('[data-testid=setup-step-integrations]')
     expect(keys.text()).toContain('Skipped')
     expect(keys.text()).toContain('Optional')
-    expect(keys.text()).toContain('A System Manager adds the Google or Zoho keys.')
+    expect(keys.text()).toContain('A System Manager adds the Google keys.')
     expect(keys.text()).toContain('Who: System Manager (Benchpress support on a hosted site)')
     expect(keys.find('[data-testid=setup-copy-request-integrations]').exists()).toBe(true)
     expect(keys.find('[data-testid=setup-action-integrations]').exists()).toBe(false)
@@ -100,7 +100,7 @@ describe('Set up the workspace', () => {
     const w = show(story())
     await w.get('[data-testid=setup-copy-request-integrations]').trigger('click')
     await flushPromises()
-    expect(writeText.mock.calls[0][0]).toContain('needs Google or Zoho keys so hosts can connect their calendars')
+    expect(writeText.mock.calls[0][0]).toContain('needs Google keys so hosts can connect their calendars')
     expect(w.get('[data-testid=setup-copy-request-integrations]').text()).toContain('Request copied')
     expect(w.get('[data-testid=setup-copy-result-integrations]').text()).toBe('Send it to your System Manager or to Benchpress support.')
   })
@@ -153,10 +153,10 @@ describe('Waiting for your admin (host)', () => {
     })
     const keys = w.get('[data-testid=waiting-admin-calendar_keys]').text()
     expect(keys).toContain('Waiting for your admin')
-    expect(keys).toContain('Waiting for a Scheduler admin in your workspace to add the Google or Zoho keys.')
+    expect(keys).toContain('Waiting for a Scheduler admin in your workspace to add the Google keys.')
     // Two lines, the keys named once (47-finish-review host 6): what is waiting, then what works now.
     expect(keys).toContain('Until then you cannot connect your calendar. Jitsi video links work now.')
-    expect(keys.match(/Google or Zoho/g)).toHaveLength(1)
+    expect(keys.match(/Google keys/g)).toHaveLength(1)
     expect(w.get('[data-testid=email-banner] [data-testid=waiting-admin-email]').text()).toContain('Until then, booking confirmations and reminders are not sent.')
     expect(w.get('[data-testid=mail-failed-banner] [data-testid=waiting-admin-mail_failed]').text()).toContain(
       'In the last 7 days, 2 booking emails to your invitees were not delivered.',

@@ -15,7 +15,6 @@ const LOCATION: Record<string, string> = {
   Phone: __('Phone call'),
   'In person': __('In person'),
   'Google Meet': __('Google Meet'),
-  'Zoho Meeting': __('Zoho Meeting'),
 }
 const meta = computed(() =>
   __('{0} min, {1}', [Number.isFinite(props.form.duration_minutes) ? props.form.duration_minutes : '…', LOCATION[props.form.location_type] || props.form.location_type]),
