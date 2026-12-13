@@ -157,28 +157,23 @@ describe('Settings > System', () => {
   })
 })
 
-describe('Settings > System: sign-in and the site address', () => {
+describe('Settings > System: the site address', () => {
   beforeEach(() => {
     for (const mock of [get, method, list, insert, getDoc, setDoc]) mock.mockReset()
   })
 
-  it('each switch saves only its own Website Settings field and shows the saved state', async () => {
+  it('the product page switch saves only home_page; account creation moved to Settings > Sign-in', async () => {
     answer()
     const wrapper = await show()
-    expect(wrapper.get('[data-testid=sw-signup]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.get('[data-testid=access-panel]').text()).toContain('Site address')
+    expect(wrapper.find('[data-testid=sw-signup]').exists()).toBe(false)
     expect(wrapper.get('[data-testid=sw-product]').attributes('aria-checked')).toBe('false')
-    expect(wrapper.text()).toContain('A new account cannot open Scheduler')
-    setDoc.mockResolvedValueOnce({ disable_signup: 0, home_page: '' })
-    await wrapper.get('[data-testid=sw-signup]').trigger('click')
-    await flushPromises()
-    expect(setDoc).toHaveBeenCalledWith('Website Settings', { disable_signup: 0 })
-    expect(wrapper.get('[data-testid=sw-signup]').attributes('aria-checked')).toBe('true')
-    expect(wrapper.get('[data-testid=switch-saved]').text()).toBe('Saved')
-    setDoc.mockResolvedValueOnce({ disable_signup: 0, home_page: 'product' })
+    setDoc.mockResolvedValueOnce({ disable_signup: 1, home_page: 'product' })
     await wrapper.get('[data-testid=sw-product]').trigger('click')
     await flushPromises()
-    expect(setDoc).toHaveBeenLastCalledWith('Website Settings', { home_page: 'product' })
+    expect(setDoc).toHaveBeenCalledWith('Website Settings', { home_page: 'product' })
     expect(wrapper.get('[data-testid=sw-product]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-testid=switch-saved]').text()).toBe('Saved')
     expect((wrapper.get('[data-testid=f-turnstile-site]').element as HTMLInputElement).value).toBe('0x4FAKE')
   })
 
@@ -187,7 +182,7 @@ describe('Settings > System: sign-in and the site address', () => {
     const wrapper = await show()
     expect(method).toHaveBeenCalledWith('frappe.client.has_permission', { doctype: 'Website Settings', docname: 'Website Settings', perm_type: 'write' })
     expect(getDoc).not.toHaveBeenCalledWith('Website Settings')
-    expect(wrapper.find('[data-testid=sw-signup]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=sw-product]').exists()).toBe(false)
     expect(wrapper.get('[data-testid=access-who]').text()).toContain('Website Manager role')
   })
 })

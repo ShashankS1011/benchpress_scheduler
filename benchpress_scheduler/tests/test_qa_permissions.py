@@ -28,6 +28,7 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.tests import factory
 from benchpress_scheduler.tests.contract_spec import SPEC
 
@@ -43,7 +44,7 @@ ALL_DOCTYPES = [
 	"Scheduler Settings", "Scheduler Branding", "Scheduler Host", "Scheduler Schedule", "Scheduler Schedule Hours",
 	"Scheduler Date Override", "Scheduler Team", "Scheduler Team Member", "Scheduler Event Type", "Scheduler Event Host",
 	"Scheduler Event Question", "Scheduler Event Reminder", "Scheduler Booking", "Scheduler Booking Host",
-	"Scheduler Booking History", "Scheduler Booking Reminder", "Scheduler Connection", "Scheduler Connection Calendar",
+	"Scheduler Booking Reminder", "Scheduler Connection", "Scheduler Connection Calendar",
 	"Scheduler Job", "Scheduler Webhook", "Scheduler Webhook Event", "Scheduler Integration Settings",
 ]
 SINGLES = ("Scheduler Settings", "Scheduler Branding", "Scheduler Integration Settings")
@@ -163,7 +164,7 @@ class TestFactory(IntegrationTestCase):
 				row = frappe.get_doc("Scheduler Booking", bk.name)
 				self.assertEqual(row.status, "Confirmed")
 				self.assertTrue(row.name.startswith("bk_") and row.manage_token_hash and row.ics_uid)
-				self.assertEqual([h.action for h in row.history], ["created"])  # written by the engine
+				self.assertEqual([h.action for h in history.get_entries(row)], ["created"])  # written by the engine
 			self.assertTrue(frappe.db.get_value("Scheduler Booking Host", {"parent": w.booking_a.name}, "lock_key"))
 			self.assertEqual(len(w.manage_tokens["a"]), 43)
 			self.assertTrue(any(factory.leftovers().values()))
@@ -356,7 +357,6 @@ class TestApiResource(QACase):
 			"Scheduler Event Question": ("Scheduler Event Type", parents["Scheduler Event Type"]),
 			"Scheduler Event Reminder": ("Scheduler Event Type", parents["Scheduler Event Type"]),
 			"Scheduler Booking Host": ("Scheduler Booking", parents["Scheduler Booking"]),
-			"Scheduler Booking History": ("Scheduler Booking", parents["Scheduler Booking"]),
 			"Scheduler Booking Reminder": ("Scheduler Booking", parents["Scheduler Booking"]),
 		}
 		if doctype in child_of:
@@ -367,7 +367,7 @@ class TestApiResource(QACase):
 		return []
 
 	def test_wrong_host_lists_no_foreign_row_for_any_app_doctype(self):
-		self.assertEqual(len(ALL_DOCTYPES), 22)
+		self.assertEqual(len(ALL_DOCTYPES), 21)
 		bad = []
 		checked_rows = 0
 		for doctype in ALL_DOCTYPES:
@@ -454,7 +454,7 @@ class TestApiResource(QACase):
 	def test_host_cannot_change_the_user_of_a_host_record(self):
 		# permission level 1: Frappe keeps the stored user and switch whatever a host sends
 		status, doc = self.rest("host_a", "PUT", "Scheduler Host", self.w.host_a.name, {"user": self.w.emails["host_b"], "is_active": 0})
-		self.assertEqual((status, doc.user, doc.is_active), (200, self.w.emails["host_a"], 1))
+		self.assertEqual((status, doc.get("user") in (None, self.w.emails["host_a"]), doc.is_active), (200, True, 1))
 		status, doc = self.rest("host_a", "PUT", "Scheduler Host", self.w.host_a.name, {"bio": "Demo bio from REST"})
 		self.assertEqual(status, 200)  # positive control: own display fields stay editable
 

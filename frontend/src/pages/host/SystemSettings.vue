@@ -50,7 +50,6 @@ interface System {
   turnstile_site_key: string
   has_turnstile_secret: boolean
   bot_check_on: boolean
-  allow_signup: boolean
   show_product_page: boolean
 }
 interface Admin {
@@ -119,11 +118,11 @@ function settingsFrom(settings: SettingsDoc | null) {
 }
 function websiteFrom(website: WebsiteDoc | null) {
   homePage.value = website?.home_page || ''
-  return { allow_signup: !Number(website?.disable_signup ?? 1), show_product_page: isProductPage(website?.home_page) }
+  return { show_product_page: isProductPage(website?.home_page) }
 }
 
 function fill() {
-  data.value = { allow_signup: false, show_product_page: false, ...data.value, ...settingsFrom(settingsDoc.doc) }
+  data.value = { show_product_page: false, ...data.value, ...settingsFrom(settingsDoc.doc) }
   const system = data.value
   form.value = {
     jitsi_base_url: system.jitsi_base_url,
@@ -221,20 +220,17 @@ const secretHelp = computed(() =>
     .join(' '),
 )
 
-type SwitchKey = 'allow_signup' | 'show_product_page'
-const switching = ref<SwitchKey | ''>('')
+const switching = ref(false)
 const switchNote = ref('')
 const switchError = ref('')
 const siteAddress = window.location.host
-async function flip(key: SwitchKey, value: boolean) {
+async function flipProductPage(value: boolean) {
   if (!data.value) return
   switchNote.value = ''
   switchError.value = ''
-  let changes: Record<string, unknown> | null
-  if (key === 'allow_signup') changes = { disable_signup: value ? 0 : 1 }
   // off clears only our page: a home page someone else set stays
-  else changes = value ? { home_page: PRODUCT_PAGE } : isProductPage(homePage.value) ? { home_page: '' } : null
-  switching.value = key
+  const changes = value ? { home_page: PRODUCT_PAGE } : isProductPage(homePage.value) ? { home_page: '' } : null
+  switching.value = true
   try {
     if (changes) await websiteDoc.setValue.submit(changes)
     data.value = { ...data.value, ...websiteFrom(websiteDoc.doc) }
@@ -242,7 +238,7 @@ async function flip(key: SwitchKey, value: boolean) {
   } catch (error) {
     switchError.value = errorMessage(error)
   } finally {
-    switching.value = ''
+    switching.value = false
   }
 }
 
@@ -437,26 +433,18 @@ const removeOpen = computed({
           </div>
         </UiForm>
 
-        <UiPanel :title="__('Sign-in and the site address')" data-testid="access-panel">
+        <UiPanel :title="__('Site address')" data-testid="access-panel">
           <p v-if="!canChangeWebsite" class="text-sm text-ink-2" data-testid="access-who">
-            {{ __('Only someone with the Website Manager role can change who may create an account and what the site address shows.') }}
+            {{ __('Only someone with the Website Manager role can change what the site address shows.') }}
           </p>
           <div v-else class="grid gap-5">
             <UiSwitch
-              :model-value="!!data?.allow_signup"
-              :disabled="!!switching"
-              :label="__('Allow people to create an account')"
-              :help="__('People can then create an account on the sign-in page with their email. A new account cannot open Scheduler: it sees a page that says a Scheduler admin in the workspace gives access. Off: people join only by invite.')"
-              data-testid="sw-signup"
-              @update:model-value="(on: boolean) => flip('allow_signup', on)"
-            />
-            <UiSwitch
               :model-value="!!data?.show_product_page"
-              :disabled="!!switching"
+              :disabled="switching"
               :label="__('Show the product page at the site address')"
               :help="__('Visitors who are not signed in then see the Benchpress Scheduler product page at {0}, with a Sign in link. Off: they see the sign-in page. Signed-in people always open Scheduler.', [siteAddress])"
               data-testid="sw-product"
-              @update:model-value="(on: boolean) => flip('show_product_page', on)"
+              @update:model-value="flipProductPage"
             />
             <p class="text-sm text-ink-2" :class="switchNote ? '' : 'sr-only'" role="status" data-testid="switch-saved">{{ switchNote }}</p>
             <p v-if="switchError" role="alert" class="text-sm font-medium text-danger" data-testid="switch-error">{{ switchError }}</p>

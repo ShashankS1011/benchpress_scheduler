@@ -68,7 +68,7 @@ describe('Settings without a host profile', () => {
   })
 
   it('a host gets the profile form as before', async () => {
-    Object.assign(session, { user: 'host@example.com', host: { slug: 'h' }, isAdmin: false })
+    Object.assign(session, { user: 'host@example.com', host: { name: 'HOST-1', slug: 'h' }, isAdmin: false })
     get.mockImplementation((url: string) =>
       Promise.resolve(
         url === 'frappe.client.get_value' ? { name: 'HOST-1', display_name: 'Host', slug: 'host-one', timezone: 'UTC', time_format: '24 h' } : { cards: [], mail: null },
@@ -79,7 +79,7 @@ describe('Settings without a host profile', () => {
     expect(w.find('[data-testid=settings-no-host]').exists()).toBe(false)
     expect(get).toHaveBeenCalledWith('frappe.client.get_value', {
       doctype: 'Scheduler Host',
-      filters: { user: 'host@example.com' },
+      filters: { name: 'HOST-1' },  // by name from the boot data: a host may not filter hosts by `user`
       fieldname: ['name', 'display_name', 'slug', 'photo', 'bio', 'timezone', 'time_format'],
     })
     // the profile is saved on the host's own row, never who they are or whether they take bookings

@@ -16,6 +16,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from benchpress_scheduler.engine import booking as eng
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import slots as slot_eng
 from benchpress_scheduler.engine import tokens
 from benchpress_scheduler.jobs import outbox
@@ -161,7 +162,8 @@ class BookingCase(IntegrationTestCase):
 		self.assertEqual(b.sequence, 0)
 		self.assertTrue(b.ics_uid.startswith(b.booking_uid))
 		self.assertEqual(b.created_at_utc, NOW)
-		self.assertEqual(len(b.history), 1)
+		self.assertEqual([(h.action, h.actor, h.at_utc, h.to_start_utc) for h in history.get_entries(b)], [("created", "Guest", NOW, T10)])
+		self.assertFalse(frappe.db.exists("Version", {"ref_doctype": "Scheduler Booking", "docname": b.name}), "an insert writes no Version")
 		self.assertTrue(all(h.lock_key for h in b.hosts))
 		self.assertEqual(b.token_expires_utc, b.end_utc + timedelta(days=7))
 		self.assertTrue(b.join_url.startswith("https://"))  # Jitsi room, no HTTP
@@ -375,7 +377,7 @@ class BookingCase(IntegrationTestCase):
 		self.assertTrue(all(not h.lock_key for h in done.hosts))
 		self.assertIsNotNone(slot_eng.find_slot(ev, T10, now=NOW, use_external=False))
 		again = eng.cancel(done.name, "", now=NOW)  # second cancel is a no-op
-		self.assertEqual(len(again.history), 2)
+		self.assertEqual([(h.action, h.actor, h.note) for h in history.get_entries(again)], [("created", "Guest", ""), ("cancelled", "Guest", "no longer needed")])
 		r2 = self.book(ev, i=2)
 		self.assertEqual(r2.booking.status, "Confirmed")
 
@@ -384,7 +386,13 @@ class BookingCase(IntegrationTestCase):
 		r = self.book(ev)
 		eng.reschedule_by_token(r.manage_token, T10 + timedelta(minutes=30), key(), now=NOW)
 		b = eng.cancel(r.booking.name, "x", now=NOW)
-		self.assertEqual([h.action for h in b.history], ["created", "rescheduled", "cancelled"])
+		entries = history.get_entries(b)
+		self.assertEqual([h.action for h in entries], ["created", "rescheduled", "cancelled"])
+		# the invitee's link writes as Guest whoever is signed in; a host call keeps the signed-in user
+		self.assertEqual([h.actor for h in entries], ["Guest", "Guest", "Administrator"])
+		self.assertEqual((entries[0].to_start_utc, entries[1].from_start_utc, entries[1].to_start_utc), (T10, T10, T10 + timedelta(minutes=30)))
+		self.assertEqual((entries[2].from_start_utc, entries[2].note), (T10 + timedelta(minutes=30), "x"))
+		self.assertEqual(frappe.session.user, "Administrator")
 
 	# ------------------------------------------------------------------------------------------ group
 	def test_group_seats(self):
@@ -453,13 +461,26 @@ class BookingCase(IntegrationTestCase):
 		self.assertEqual(eng.expire_pending(now=NOW + timedelta(hours=60), names=mine), 1)
 		self.assertEqual(frappe.db.get_value("Scheduler Booking", r3.booking.name, "status"), "Expired")
 		self.assertTrue(all(not h.lock_key for h in frappe.get_doc("Scheduler Booking", r3.booking.name).hosts))
+		decided = {
+			name: history.get_entries(frappe.get_doc("Scheduler Booking", name))[-1]
+			for name in (r.booking.name, r2.booking.name, r3.booking.name)
+		}
+		self.assertEqual([(h.action, h.actor) for h in decided.values()], [("accepted", "Administrator"), ("declined", "Administrator"), ("expired", "Administrator")])
+		self.assertEqual(decided[r2.booking.name].note, "busy")
+		self.assertEqual(len(history.get_entries(frappe.get_doc("Scheduler Booking", r.booking.name))), 2, "a double click writes nothing")
 
 	def test_accept_after_expiry_is_refused(self):
 		ev = self.event(requires_confirmation=1)
 		r = self.book(ev)
-		code, _e = self.err(eng.accept, r.booking.name, now=NOW + timedelta(hours=60))
+		frappe.set_user("Guest")  # whoever answers, the expiry is the system's
+		try:
+			code, _e = self.err(eng.accept, r.booking.name, now=NOW + timedelta(hours=60))
+		finally:
+			frappe.set_user("Administrator")
 		self.assertEqual(code, "INVALID")
 		self.assertEqual(frappe.db.get_value("Scheduler Booking", r.booking.name, "status"), "Expired")
+		last = history.get_entries(frappe.get_doc("Scheduler Booking", r.booking.name))[-1]
+		self.assertEqual((last.action, last.actor, last.from_start_utc), ("expired", "Administrator", T10))
 
 	# --------------------------------------------------------------------------------------- email cap
 	def test_per_email_cap(self):

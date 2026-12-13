@@ -26,6 +26,7 @@ def _host_dict(row, teams: list[str] | None = None, upcoming: dict | None = None
 		"display_name": row.display_name,
 		"slug": row.slug,
 		"timezone": row.timezone,
+		"photo": row.get("photo") or "",
 		"is_active": 1 if row.is_active else 0,
 		"user_enabled": 1 if row.user in enabled else 0,
 		"upcoming": int(upcoming.get(row.name, 0)),
@@ -76,7 +77,7 @@ def list_hosts():
 	require_role(ADMIN_ROLE)
 	rows = frappe.get_list(
 		"Scheduler Host",
-		fields=["name", "user", "display_name", "slug", "timezone", "is_active"],
+		fields=["name", "user", "display_name", "slug", "timezone", "is_active", "photo"],
 		order_by="display_name asc",
 		limit=reads.LIST_CAP,
 	)

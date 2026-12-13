@@ -46,7 +46,7 @@ def site_lang() -> str:
 def _host_profile(user: str):
 	try:
 		row = frappe.db.get_value(
-			"Scheduler Host", {"user": user}, ["slug", "display_name", "timezone", "time_format"], as_dict=True
+			"Scheduler Host", {"user": user}, ["name", "slug", "display_name", "timezone", "time_format"], as_dict=True
 		)
 		return dict(row) if row else None
 	except Exception:

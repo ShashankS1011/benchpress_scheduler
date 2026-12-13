@@ -23,6 +23,7 @@ from benchpress_scheduler.api import booking_reads as reads
 from benchpress_scheduler.api import report_cache
 from benchpress_scheduler.api._common import invalid, is_admin, require_role
 from benchpress_scheduler.api.host import _host_display_names, _load_booking, _managed_teams, _my_host, _viewer_zone
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.validation import utcnow
 from benchpress_scheduler.permissions import booking_reach
@@ -470,13 +471,6 @@ def _no_show_state(doc) -> dict:
 	}
 
 
-def _append_history(doc, action: str, now):
-	doc.append(
-		"history",
-		{"at_utc": now, "actor": frappe.session.user[:140], "action": action, "from_start_utc": doc.start_utc, "note": ""},
-	)
-
-
 @frappe.whitelist(methods=["POST"])
 def set_no_show(uid: str, no_show: bool = True):
 	"""Mark a past Confirmed (or Completed) booking as a no-show, or undo it. The caller needs read access to the
@@ -496,13 +490,13 @@ def set_no_show(uid: str, no_show: bool = True):
 		doc.no_show = 1
 		doc.no_show_marked_by = frappe.session.user
 		doc.no_show_at_utc = now
-		_append_history(doc, "no_show_marked", now)
+		history.set_entry(doc, "no_show_marked", from_start=doc.start_utc)
 	else:
 		doc.no_show = 0
 		doc.no_show_marked_by = None
 		doc.no_show_at_utc = None
-		_append_history(doc, "no_show_cleared", now)
+		history.set_entry(doc, "no_show_cleared", from_start=doc.start_utc)
 	doc.flags.ignore_permissions = True  # hosts have read-only DocType rights (plan 2.4); `_load_booking` checked read
-	doc.save()
+	doc.save(ignore_version=False)
 	return _no_show_state(doc)
 

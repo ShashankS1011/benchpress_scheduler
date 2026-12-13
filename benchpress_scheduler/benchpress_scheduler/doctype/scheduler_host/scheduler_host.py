@@ -1,7 +1,9 @@
 """A person who can be booked. This row is also the lock row for bookings (plan §2.6).
 
-Checked here and nowhere else, so a save through REST names each wrong field (`data.fields`). Who the host is and
-whether they take bookings (`user`, `is_active`, `is_demo`) are at permission level 1: only an admin changes them."""
+Checked here and nowhere else, so a save through REST names each wrong field (`data.fields`). Whether the host takes
+bookings (`is_active`, `is_demo`) is at permission level 1: hosts read it, only an admin changes it. Who the host is
+(`user`, their email address) is at level 2: only an admin reads it and only a System Manager changes it, so a host
+never sees another host's address."""
 
 import frappe
 from frappe import _

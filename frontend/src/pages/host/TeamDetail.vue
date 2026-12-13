@@ -31,6 +31,7 @@ import {
 } from '@/components/ui'
 import { __ } from '@/i18n'
 import { errorMessage } from '@/lib/errors'
+import { useHostSearch } from '@/lib/hostSearch'
 import { getMyHost } from '@/lib/myHost'
 import { isAdmin } from '@/stores/session'
 
@@ -43,7 +44,6 @@ const TEAM = 'Scheduler Team'
 const getTeam = createResource<TeamDoc>({ url: 'frappe.client.get', method: 'GET' })
 const setValue = createResource<TeamDoc>({ url: 'frappe.client.set_value' })
 const hostNames = createResource<{ name: string; display_name: string }[]>({ url: 'frappe.client.get_list', method: 'GET' })
-const activeHosts = createResource<{ name: string; display_name: string }[]>({ url: 'frappe.client.get_list', method: 'GET' })
 /** Display names of the hosts seen so far (members, and hosts added in the editor). */
 const names = new Map<string, string>()
 
@@ -105,7 +105,8 @@ const saveError = ref<unknown>(null)
 const saveFailed = ref('')
 const form = ref<{ title: string; description: string; members: Member[] }>({ title: '', description: '', members: [] })
 const added = ref<Set<string>>(new Set())
-const picker = ref<{ label: string; value: string }[]>([])
+// hosts found by name as the admin types (a workspace can have a thousand), never the members already listed
+const hostSearch = useHostSearch({ exclude: () => form.value.members.map((m) => m.host) })
 const addHost = ref<string | number | null>(null)
 
 async function openEdit() {
@@ -120,23 +121,17 @@ async function openEdit() {
   addHost.value = null
   added.value = new Set()
   editing.value = true
-  if (!canEditMembers) return
-  try {
-    const hosts = await activeHosts.fetch({ doctype: 'Scheduler Host', fields: ['name', 'display_name'], filters: { is_active: 1 }, order_by: 'display_name asc', limit_page_length: 500 })
-    for (const h of hosts || []) names.set(h.name, h.display_name)
-    picker.value = (hosts || []).map((h) => ({ label: h.display_name || h.name, value: h.name }))
-  } catch {
-    picker.value = []
-  }
+  if (canEditMembers) hostSearch.refresh()
 }
 
-const addable = computed(() => picker.value.filter((h) => !form.value.members.some((m) => m.host === h.value)))
 watch(addHost, (v) => {
   if (!v) return
-  const h = picker.value.find((p) => p.value === v)
-  form.value.members.push({ host: String(v), display_name: h?.label || String(v), is_manager: 0 })
+  const h = hostSearch.found.value.find((p) => p.name === v)
+  if (h) names.set(h.name, h.display_name)
+  form.value.members.push({ host: String(v), display_name: h?.display_name || String(v), is_manager: 0 })
   added.value = new Set([...added.value, String(v)])
   addHost.value = null
+  hostSearch.refresh()
 })
 function dropAdded(host: string) {
   form.value.members = form.value.members.filter((m) => m.host !== host)
@@ -323,13 +318,13 @@ watch(name, load)
           </li>
         </ul>
         <UiCombobox
-          v-if="addable.length"
           v-model="addHost"
-          :options="addable"
+          :options="hostSearch.options()"
           :label="__('Add a member')"
           :placeholder="__('Type a name')"
           class="mt-3"
           data-testid="team-add-member"
+          @search="hostSearch.search"
         />
       </div>
       <p v-if="saveFailed" role="alert" class="text-sm font-medium text-danger" data-testid="team-save-error">{{ saveFailed }}</p>

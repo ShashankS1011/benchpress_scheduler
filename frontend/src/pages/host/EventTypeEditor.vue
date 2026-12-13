@@ -56,6 +56,7 @@ import { loadSetup } from '@/stores/setup'
 const EVENT_TYPE = 'Scheduler Event Type'
 const scheduleList = createResource<{ name: string; title?: string }[]>({ url: 'frappe.client.get_list', method: 'GET' })
 const hostList = createResource<PickerHost[]>({ url: 'frappe.client.get_list', method: 'GET' })
+const teamDoc = createResource<{ members?: { host: string }[] }>({ url: 'frappe.client.get', method: 'GET' })
 const insertDoc = createResource<{ name: string }>({ url: 'frappe.client.insert' })
 const setValue = createResource<{ name: string }>({ url: 'frappe.client.set_value' })
 
@@ -126,17 +127,36 @@ let slowTimer: number | undefined
 onBeforeUnmount(() => window.clearTimeout(slowTimer))
 
 async function loadSupport() {
-  const [t, s, l, h] = await Promise.allSettled([
+  const [t, s, l] = await Promise.allSettled([
     api.get<TeamLite[]>('host.list_teams'),
     scheduleList.fetch({ doctype: 'Scheduler Schedule', fields: ['name', 'title'], order_by: 'is_default desc, creation asc', limit_page_length: 100 }),
     api.get<LocationOption[]>('integrations.get_location_options'),
-    hostList.fetch({ doctype: 'Scheduler Host', fields: ['name', 'display_name', 'photo'], filters: { is_active: 1 }, order_by: 'display_name asc', limit_page_length: 500 }),
   ])
   teams.value = t.status === 'fulfilled' && Array.isArray(t.value) ? t.value : []
   schedules.value = s.status === 'fulfilled' && Array.isArray(s.value) ? s.value.map((x) => ({ value: x.name, label: x.title || x.name })) : []
   locationError.value = l.status === 'rejected'
   locationOptions.value = l.status === 'fulfilled' && Array.isArray(l.value) ? l.value : []
-  pickable.value = h.status === 'fulfilled' && Array.isArray(h.value) ? h.value : []
+}
+
+/** Only the team's own active members can be hosts of a team event type (at most 200, the team's limit). */
+async function loadTeamHosts() {
+  pickable.value = []
+  if (!isTeam.value || !form.team) return
+  try {
+    const team = await teamDoc.fetch({ doctype: 'Scheduler Team', name: form.team })
+    const members = (team?.members || []).map((m) => m.host)
+    if (!members.length) return
+    const hosts = await hostList.fetch({
+      doctype: 'Scheduler Host',
+      fields: ['name', 'display_name', 'photo'],
+      filters: { name: ['in', members], is_active: 1 },
+      order_by: 'display_name asc',
+      limit_page_length: members.length,
+    })
+    pickable.value = Array.isArray(hosts) ? hosts : []
+  } catch {
+    pickable.value = []
+  }
 }
 
 async function loadRule() {
@@ -222,6 +242,7 @@ watch(editName, (n, o) => {
   if (n !== o) load()
 })
 watch(() => [form.team, form.kind], loadRule)
+watch(() => [form.team, isTeam.value], loadTeamHosts)
 watch(() => route.query.tab, readTab)
 watch(dirty, (d) => {
   if (d) {

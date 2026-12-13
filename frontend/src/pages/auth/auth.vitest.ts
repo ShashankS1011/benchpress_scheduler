@@ -203,6 +203,72 @@ describe('other sign-in ways, only when Frappe has them on', () => {
     expect(w.get('[data-testid=login-email-link]').attributes('href')).toBe('#login-with-email-link')
   })
 
+  // design.md §6 (owner, 12 Dec 2026): 1 to 3 providers full width; from 4 on, two columns with the name only and the
+  // email link as a text link; a name over 16 characters keeps one column. The server hands them over A to Z.
+  const provider = (name: string, label: string, icon = '') => ({ name, label, url: `https://sso.example.com/${name}`, icon })
+  const SIX = [
+    provider('acme', 'Company SSO'),
+    provider('github', 'GitHub', '/assets/frappe/icons/social/github.svg'),
+    provider('google', 'Google', '/assets/frappe/icons/social/google.svg'),
+    provider('keycloak', 'Keycloak'),
+    provider('office_365', 'Office 365', '/assets/frappe/icons/social/office_365.svg'),
+    provider('salesforce', 'Salesforce', '/assets/frappe/icons/social/salesforce.svg'),
+  ]
+  function withProviders(count: number, extra: Record<string, unknown> = {}) {
+    bootState.boot.auth = { ...bootState.boot.auth, email_link: true, providers: SIX.slice(0, count), ...extra }
+    return show(SignIn)
+  }
+
+  it('no provider: no "or" line, only the email link button', () => {
+    const w = withProviders(0)
+    expect(w.find('[data-testid=login-providers]').exists()).toBe(false)
+    expect(w.get('[data-testid=login-email-link]').classes()).toContain('w-full')
+  })
+
+  for (const count of [1, 3]) {
+    it(`${count} provider(s): one full-width "Continue with" button each, the email link a button`, () => {
+      const w = withProviders(count)
+      expect(w.get('[data-testid=login-providers]').attributes('data-layout')).toBe('stack')
+      const buttons = w.findAll('[data-testid^=provider-]')
+      expect(buttons).toHaveLength(count)
+      expect(buttons.map((b) => b.text())).toEqual(SIX.slice(0, count).map((p) => `Continue with ${p.label}`))
+      expect(w.get('[data-testid=login-email-link]').classes()).toContain('w-full')
+    })
+  }
+
+  for (const count of [4, 6]) {
+    it(`${count} providers: two columns, the name on the button, "Continue with" for assistive technology, the email link as text`, () => {
+      const w = withProviders(count)
+      const grid = w.get('[data-testid=login-providers]')
+      expect(grid.attributes('data-layout')).toBe('grid')
+      expect(grid.classes()).toContain('grid-cols-2')
+      const buttons = w.findAll('[data-testid^=provider-]')
+      expect(buttons.map((b) => b.text())).toEqual(SIX.slice(0, count).map((p) => p.label))
+      expect(buttons.map((b) => b.attributes('aria-label'))).toEqual(SIX.slice(0, count).map((p) => `Continue with ${p.label}`))
+      expect(w.get('[data-testid=login-email-link]').classes()).not.toContain('w-full')
+      expect(w.get('[data-testid=login-email-link]').text()).toBe('Get a sign-in link by email')
+    })
+  }
+
+  it('a name over 16 characters keeps every button in one column', () => {
+    const w = withProviders(4, { providers: [...SIX.slice(0, 3), provider('long', 'Company single sign-on')] })
+    expect(w.get('[data-testid=login-providers]').attributes('data-layout')).toBe('stack')
+  })
+
+  it("marks: the provider's image, GitHub's single-colour mark as an ink mask, a key without an image", () => {
+    const w = withProviders(4)
+    expect(w.get('[data-testid=provider-google] [data-mark]').attributes('data-mark')).toBe('image')
+    expect(w.get('[data-testid=provider-github] [data-mark]').attributes('data-mark')).toBe('mask')
+    expect(w.get('[data-testid=provider-keycloak] [data-mark]').attributes('data-mark')).toBe('key')
+    expect(w.get('[data-testid=provider-acme] [data-mark]').attributes('data-mark')).toBe('key')
+  })
+
+  it('with password sign-in off the "or" line goes and the providers lead', () => {
+    const w = withProviders(3, { password_login: false })
+    expect(w.find('[data-testid=login-form]').exists()).toBe(false)
+    expect(w.get('[data-testid=login-other]').text()).not.toMatch(/^or/)
+  })
+
   it('the two-factor step', async () => {
     call.mockResolvedValueOnce({ status: 200, json: { verification: { method: 'OTP App', setup: true }, tmp_id: 'abc123' } })
     const w = show(SignIn)

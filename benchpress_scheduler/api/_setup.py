@@ -57,18 +57,20 @@ def _people() -> dict:
 	users = frappe.get_all("Scheduler Host", filters={"is_active": 1}, pluck="user")
 	users = [u for u in users if u]
 	invited = frappe.db.count("User", {"name": ("in", users), "last_login": ("is", "not set")}) if users else 0
-	return {"hosts": len(users), "invited": int(invited) + len(pending_invitations())}
+	pending = frappe.db.count("User Invitation", {"app_name": APP_NAME, "status": "Pending"})
+	return {"hosts": len(users), "invited": int(invited) + int(pending)}
 
 
-def pending_invitations() -> dict[str, str]:
-	"""{email: User Invitation name} of the app's pending invitations."""
+def get_pending_invitations(emails: list[str]) -> dict[str, str]:
+	"""{email: User Invitation name} of the app's pending invitations to these addresses."""
+	if not emails:
+		return {}
 	return dict(
 		frappe.get_all(
 			"User Invitation",
-			filters={"app_name": APP_NAME, "status": "Pending"},
+			filters={"app_name": APP_NAME, "status": "Pending", "email": ("in", emails)},
 			fields=["email", "name"],
 			as_list=True,
-			limit=1000,
 		)
 	)
 
@@ -147,7 +149,7 @@ def invite_states() -> list[dict]:
 	} if users else {}
 	mail = email_ready()
 	me = frappe.session.user
-	invitations = pending_invitations()
+	invitations = get_pending_invitations(users)
 	rows = []
 	for h in hosts:
 		u = info.get(h.user)

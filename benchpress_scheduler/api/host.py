@@ -15,6 +15,7 @@ from frappe.query_builder.functions import Count
 from benchpress_scheduler.api import booking_reads as reads
 from benchpress_scheduler.api._common import email_ready, invalid, is_admin, require_role, sched_error
 from benchpress_scheduler.engine import booking as engine
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import slots as slots_engine
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.validation import utcnow
@@ -370,18 +371,19 @@ def _row_of(name: str) -> dict:
 	return _row_dicts(rows)[0]
 
 
-def _who(actor: str, invitee_name: str) -> str:
-	"""History actor to a display name: a user's full name, 'invitee' as the invitee's name, 'system'."""
-	if not actor:
-		return ""
-	if actor == "invitee":
-		return invitee_name or frappe._("Invitee")
-	if actor == "system":
-		return frappe._("System")
-	if actor in ("host", "admin"):
-		return frappe._("Host")
-	full = frappe.db.get_value("User", actor, "full_name") if frappe.db.exists("User", actor) else None
-	return full or actor
+def get_actor_names(users: set[str], invitee_name: str) -> dict[str, str]:
+	"""History actors (Version owners) to display names: Guest is the invitee, Administrator the system, another user
+	their full name. A host never sees an admin's name (D-30): someone else's admin action reads "Admin"."""
+	viewer_is_admin = is_admin()
+	people = sorted(users - {"Guest", "Administrator"})
+	full_names = {}
+	if people:
+		full_names = dict(frappe.db.get_values("User", {"name": ("in", people)}, ["name", "full_name"]))
+	names = {"Guest": invitee_name or frappe._("Invitee"), "Administrator": frappe._("System")}
+	for user in people:
+		hidden = not viewer_is_admin and user != frappe.session.user and is_admin(user)
+		names[user] = frappe._("Admin") if hidden else (full_names.get(user) or user)
+	return names
 
 
 def _answers(doc) -> dict:
@@ -446,22 +448,24 @@ def get_booking(uid: str):
 		"expires_at": _tz.iso_z(doc.expires_at_utc) if doc.expires_at_utc else "",
 		"assigned_by": _assigned_by(doc),
 	}
-	history = [
+	entries = history.get_entries(doc)
+	actors = get_actor_names({entry.actor for entry in entries}, doc.invitee_name)
+	history_rows = [
 		{
-			"action": h.action,
-			"at": _tz.iso_z(h.at_utc),
-			"by": _who(h.actor, doc.invitee_name),
-			"from": _tz.iso_z(h.from_start_utc) if h.from_start_utc else "",
-			"to": _tz.iso_z(h.to_start_utc) if h.to_start_utc else "",
-			"note": h.note or "",
+			"action": entry.action,
+			"at": _tz.iso_z(entry.at_utc),
+			"by": actors[entry.actor],
+			"from": _tz.iso_z(entry.from_start_utc) if entry.from_start_utc else "",
+			"to": _tz.iso_z(entry.to_start_utc) if entry.to_start_utc else "",
+			"note": entry.note,
 		}
-		for h in doc.history or []
+		for entry in entries
 	]
 	integrations = [
 		{**i, "at": _tz.iso_z(i["at"]) if isinstance(i.get("at"), datetime) else i.get("at")}
 		for i in outbox.status_for(doc.name, with_audience=True)
 	]
-	return {"booking": booking, "history": history, "integrations": integrations}
+	return {"booking": booking, "history": history_rows, "integrations": integrations}
 
 
 @frappe.whitelist(methods=["POST"])

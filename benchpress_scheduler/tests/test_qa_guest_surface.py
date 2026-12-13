@@ -170,7 +170,11 @@ class TestSurface(GuestSurfaceCase):
 			except Exception:
 				pass  # a module that cannot import here cannot register a method either
 		found = {f"{f.__module__}.{f.__name__}" for f in frappe.guest_methods if f.__module__.startswith("benchpress_scheduler")}
-		self.assertEqual(found, {f"benchpress_scheduler.api.public.{n}" for n in SIX}, found)
+		# plus the one replacement of a Frappe guest endpoint (hooks.py override_whitelisted_methods): Frappe's Connected
+		# App callback, which sends a guest to /login and back; it adds no guest surface of its own
+		override = "benchpress_scheduler.api.oauth.connected_app_callback"
+		self.assertEqual(frappe.override_whitelisted_method("frappe.integrations.doctype.connected_app.connected_app.callback"), override)
+		self.assertEqual(found, {f"benchpress_scheduler.api.public.{n}" for n in SIX} | {override}, found)
 		root = os.path.dirname(os.path.dirname(__file__))
 		hits = []
 		for base, dirs, files in os.walk(root):
@@ -179,7 +183,7 @@ class TestSurface(GuestSurfaceCase):
 				if fn.endswith(".py"):
 					text = open(os.path.join(base, fn)).read()
 					hits += [fn] * len(re.findall(r"allow_guest\s*=\s*True", text))
-		self.assertEqual(sorted(hits), ["public.py"] * 6, hits)
+		self.assertEqual(sorted(hits), ["oauth.py"] + ["public.py"] * 6, hits)
 		NOTE.append("guest methods (frappe.guest_methods and a grep for allow_guest=True): " + ", ".join(sorted(SIX)))
 
 	# 2. per-IP limit on each method, over HTTP ------------------------------------------------------------------

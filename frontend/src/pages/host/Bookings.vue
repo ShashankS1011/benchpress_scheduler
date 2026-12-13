@@ -12,7 +12,6 @@
 // bottom sheet (UiDrawer) behind a "Filters" button that counts the active ones, so the first booking is in view.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
-import { createResource } from 'frappe-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BookingTable, { type BookingRow } from '@/components/host/BookingTable.vue'
 import DateFilter from '@/components/host/DateFilter.vue'
@@ -20,6 +19,7 @@ import { absoluteUrl, useCopy } from '@/components/host/eventtype/clipboard'
 import {
   UiAlertDialog,
   UiButton,
+  UiCombobox,
   UiDataState,
   UiDrawer,
   UiEmptyState,
@@ -35,13 +35,13 @@ import type { UiDataStatus, UiTab } from '@/components/ui'
 import { api } from '@/api'
 import { __, plural } from '@/i18n'
 import { errorMessage } from '@/lib/errors'
+import { useHostSearch } from '@/lib/hostSearch'
 import { groupBySlot, zoneLabel } from '@/lib/when'
 import { isAdmin } from '@/stores/session'
 import { connection } from '@/stores/ui'
 
 const PAGE = 20
 const TABS = ['upcoming', 'pending', 'past', 'cancelled']
-const hostList = createResource<{ name: string; display_name: string }[]>({ url: 'frappe.client.get_list', method: 'GET' })
 const route = useRoute()
 const tab = ref(TABS.includes(String(route.query.tab)) ? String(route.query.tab) : 'upcoming')
 const eventType = ref('')
@@ -61,7 +61,15 @@ const error = ref<any>(null)
 const pendingCount = ref<number | null>(null)
 const eventTypes = ref<{ label: string; value: string }[]>([])
 const myLinks = ref<{ title: string; url: string }[]>([])
-const hosts = ref<{ label: string; value: string }[]>([])
+// A host filter that finds hosts as the person types: a workspace can have a thousand
+const hostSearch = useHostSearch()
+const hostChoice = computed({
+  get: () => host.value || null,
+  set: (value: string | number | null) => {
+    host.value = value ? String(value) : ''
+    hostSearch.remember(hostSearch.options().find((option) => option.value === value))
+  },
+})
 const canFilterHost = ref(isAdmin())
 
 const tabs = computed<UiTab[]>(() => [
@@ -197,8 +205,7 @@ onMounted(async () => {
     const teams = isAdmin() ? [] : await api.get<any[]>('host.list_teams')
     if (isAdmin() || (teams || []).some((t) => t.can_manage)) {
       canFilterHost.value = true
-      const h = await hostList.fetch({ doctype: 'Scheduler Host', fields: ['name', 'display_name'], filters: { is_active: 1 }, order_by: 'display_name asc', limit_page_length: 500 })
-      hosts.value = (h || []).map((x) => ({ label: x.display_name, value: x.name }))
+      hostSearch.search('')
     }
   } catch {
     // the host filter just stays hidden
@@ -287,8 +294,8 @@ async function decline() {
         <div v-if="eventTypes.length" class="w-full sm:w-52">
           <UiSelect v-model="eventType" :label="__('Event type')" :options="[{ label: __('All event types'), value: '' }, ...eventTypes]" data-testid="filter-event-type" />
         </div>
-        <div v-if="canFilterHost && hosts.length" class="w-full sm:w-52">
-          <UiSelect v-model="host" :label="__('Host')" :options="[{ label: __('All hosts'), value: '' }, ...hosts]" data-testid="filter-host" />
+        <div v-if="canFilterHost" class="w-full sm:w-52">
+          <UiCombobox v-model="hostChoice" :label="__('Host')" :options="hostSearch.options()" :placeholder="__('All hosts')" clearable data-testid="filter-host" @search="hostSearch.search" />
         </div>
         <DateFilter v-model="dateFrom" :label="__('From')" />
         <DateFilter v-model="dateTo" :label="__('To')" />
@@ -314,7 +321,7 @@ async function decline() {
           :options="[{ label: __('All event types'), value: '' }, ...eventTypes]"
           data-testid="filter-event-type"
         />
-        <UiSelect v-if="canFilterHost && hosts.length" v-model="host" :label="__('Host')" :options="[{ label: __('All hosts'), value: '' }, ...hosts]" data-testid="filter-host" />
+        <UiCombobox v-if="canFilterHost" v-model="hostChoice" :label="__('Host')" :options="hostSearch.options()" :placeholder="__('All hosts')" clearable data-testid="filter-host" @search="hostSearch.search" />
         <DateFilter v-model="dateFrom" :label="__('From')" />
         <DateFilter v-model="dateTo" :label="__('To')" />
       </div>

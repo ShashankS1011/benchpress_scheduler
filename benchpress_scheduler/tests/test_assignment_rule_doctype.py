@@ -349,8 +349,7 @@ class TestAssignmentRuleDoctype(IntegrationTestCase):
 		booking = frappe.get_doc(
 			{"doctype": "Scheduler Booking", "event_type": self.rr1.name, "kind": "Round robin", "status": "Confirmed",
 			 "start_utc": start, "end_utc": start + timedelta(minutes=30), "invitee_name": "Demo Invitee",
-			 "invitee_email": f"{P}.invitee@example.com", "hosts": [{"host": self.h2.name, "role": "Organizer"}],
-			 "history": [{"at_utc": start, "actor": "invitee", "action": "created", "to_start_utc": start}]}
+			 "invitee_email": f"{P}.invitee@example.com", "hosts": [{"host": self.h2.name, "role": "Organizer"}]}
 		).insert(ignore_permissions=True)
 		frappe.db.set_value("Scheduler Booking", booking.name, "assignment_rule", doc.name)
 		frappe.delete_doc(RULE, doc.name)

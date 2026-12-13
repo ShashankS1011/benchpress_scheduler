@@ -103,7 +103,8 @@ def host_permission(doc=None, ptype=None, user=None, **kwargs):
 		return bool(doc.get("is_active")) or doc.get("user") == user
 	if ptype != "write" or _is_new(doc):
 		return False
-	# the saved owner decides; a changed `user` or `is_active` is refused by the controller (417)
+	# the saved owner decides; `user` and `is_active` sit at higher permission levels, so Frappe silently keeps their
+	# stored values when a host sends others (no error)
 	saved = _saved(doc, ["user"])
 	return bool(saved) and saved.user == user
 

@@ -24,6 +24,7 @@ import secrets
 import frappe
 from frappe.utils import get_url
 
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine.validation import get_json_field, utcnow
 from benchpress_scheduler.integrations import signing, ssrf
 from benchpress_scheduler.integrations.base import ProviderError, redact_text
@@ -75,8 +76,8 @@ def build_payload(booking, event: str, delivery_id: str, created_at) -> dict:
 	hosts = [{"name": display_names.get(name) or ""} for name in names]
 	previous = None
 	if event == "booking.rescheduled":
-		for row in reversed(booking.get("history") or []):
-			if row.from_start_utc:
+		for row in reversed(history.get_entries(booking)):
+			if row.action == "rescheduled":
 				previous = _iso(row.from_start_utc)
 				break
 	uid = booking.get("booking_uid") or booking.name

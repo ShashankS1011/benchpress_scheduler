@@ -107,3 +107,30 @@ class TestOwnAccount(IntegrationTestCase):
 		doc.time_zone = "Asia/Kolkata"
 		doc.save()  # Administrator changing another person's record
 		self.assertEqual(frappe.db.get_value("User", HOST, "user_image"), "https://lh3.example.com/other.png")
+
+	def test_a_host_changes_nothing_else_on_their_own_user(self):
+		"""Frappe lets a user write their own User at permission level 0; a host may change only name, photo and zone.
+		A password goes through Frappe's update_password, which asks for the old one."""
+		stored = frappe.db.get_value("User", HOST, ["enabled", "username", "simultaneous_sessions"], as_dict=True)
+		for values in (
+			{"new_password": "Another-Strong-Passw0rd!"},
+			{"enabled": 0},
+			{"username": "t-account-renamed"},
+			{"simultaneous_sessions": 50},
+			{"redirect_url": "https://evil.example.com"},
+			{"last_password_reset_date": "2020-01-01"},
+			{"first_name": "Allowed", "enabled": 0},  # an allowed field does not carry a refused one through
+			{"social_logins": [{"provider": "google", "userid": "fake-id"}]},
+		):
+			frappe.db.savepoint("account_guard")
+			with self.assertRaises(frappe.PermissionError, msg=str(values)):
+				self.save(values)
+			frappe.db.rollback(save_point="account_guard")
+		after = frappe.db.get_value("User", HOST, ["enabled", "username", "simultaneous_sessions"], as_dict=True)
+		self.assertEqual(after, stored)
+		self.assertEqual(frappe.db.get_value("User", HOST, "first_name"), "Test")
+
+	def test_a_system_manager_keeps_frappes_rules_on_their_own_user(self):
+		staff = make_user("t-account-staff@example.com", ["System Manager"])
+		out = rest.call_as(staff, rest.set_value, "User", staff, {"simultaneous_sessions": 3})
+		self.assertEqual(out["simultaneous_sessions"], 3)

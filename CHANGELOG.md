@@ -62,18 +62,39 @@ run `bench build --app benchpress_scheduler`.
 - **Breaking for API callers: hosts are invited with Frappe's User Invitation.** `admin.invite_host` and
   `admin.resend_invite` are removed. Upgrade: `frappe.core.api.user_invitation.invite_by_email` with
   `app_name="benchpress_scheduler"`, `roles=["Scheduler Host"]` (or `["Scheduler Admin"]`, System Manager only),
-  `redirect_to_path="/scheduler"` and the optional `host_full_name` and `host_time_zone`; `resend_invitation` (now
-  limited to 3 a day per invitation and 10 an hour per admin), `cancel_invitation` and `get_pending_invitations`. The
+  `redirect_to_path="/scheduler"` and the optional `host_full_name` and `host_time_zone`; `resend_invitation`,
+  `cancel_invitation` and `get_pending_invitations`. The app wraps Frappe's invite, resend and cancel (HTTP 429 past a
+  limit): 10 resends and 50 invites or cancels per admin an hour, and 3 invitations sent again per address in 24 hours
+  (a resend, or an invite to someone who already has an account). The invitation, expiry and cancel emails are in the
+  workspace's look and never name the admin. The
   host profile is made when the person accepts, so a pending invitation has no host row yet. `admin.list_invite_states`
   rows carry `invitation`. Inviting needs outgoing email: Frappe sends the invitation at once. Hosts invited before the
   update keep their accounts; Resend sends them an invitation. Migrate adds two fields to User Invitation (fixtures).
-- **Fields only an admin changes are now Frappe permission levels.** A host's own `user`, `is_active` and `is_demo`,
-  and an event type's `owner_kind`, `host`, `team`, `route_key` and `is_demo` are at level 1 (Scheduler Admin and
-  System Manager write, Scheduler Host reads); the Round Robin pointers `rr_last_host` and `last_host` are read-only for
-  everyone. A host who sends one of these through the API now gets the stored value kept instead of an error.
+- **Fields only an admin changes are now Frappe permission levels.** A host's own `is_active` and `is_demo`, a team's
+  `members` and `is_demo`, and an event type's `owner_kind`, `host`, `team`, `route_key` and `is_demo` are at level 1
+  (Scheduler Admin and System Manager write, Scheduler Host reads); the Round Robin pointers `rr_last_host` and
+  `last_host` are read-only for everyone. A host who sends one of these through the API gets the stored value kept
+  instead of an error; a write to a team member row itself is refused.
+- **Breaking for API callers: a host no longer reads other hosts' email addresses.** Scheduler Host `user` is at
+  permission level 2: Scheduler Admin and System Manager read it, only a System Manager changes it. A host gets no
+  `user` in a list and may not filter hosts by it; read your own host by name (`boot.host.name` on `/scheduler`).
+- **A host or Scheduler Admin changes only their name, photo and time zone on their own User.** Any other change
+  through the API (password without the old one, `enabled`, `username`, sessions, social logins, redirect address) is
+  refused; a password goes through Frappe's `update_password`.
 - **Breaking for API callers: the activity-log retention left Scheduler Settings.** `log_retention_days` is gone;
   Settings › Workspace edits the Scheduler Job row of Frappe's Log Settings, which only a System Manager may change.
   The value already moved there in this release; nothing to do.
+- **Breaking: booking history moved to Frappe's Version records.** The `Scheduler Booking History` child table and
+  the booking's `history` field are removed; Scheduler Booking now has `track_changes` on, and every change the
+  booking engine makes writes a Version whose owner is who did it (Guest is the invitee, Administrator is the system,
+  anyone else is that host or admin). The action, the old and new start and the reason are in the Version's
+  `data.updater_reference`; the "created" entry is read from the booking itself, so a new booking writes no Version.
+  Migrate moves every existing history row into a Version (same time, actor and note; the old `host`/`admin` actor
+  becomes the booking's first host) and drops the old table; safe to run more than once. `host.get_booking` answers
+  the same `history` rows as before. Upgrade for code that read `booking.history` or the old table: call
+  `benchpress_scheduler.engine.history.get_entries(booking)`, or read Version rows with
+  `ref_doctype = "Scheduler Booking"` (System Manager only through REST). A host no longer sees an admin's name in a
+  booking's history: an admin's change reads "Admin". `engine.booking.create` no longer takes `actor`.
 - **The built frontend is no longer in git.** `bench get-app`, `bench update` and `bench build` build it (a
   `package.json` at the app root runs `yarn build` in `frontend/`), with the Node and Yarn the bench already has.
   After a `git pull` by hand, run `bench build --app benchpress_scheduler`, or `/scheduler` and `/book` stay on the
@@ -86,6 +107,13 @@ run `bench build --app benchpress_scheduler`.
   by the customer's answer or the day, add assignment rules (see [Assignment rules](docs/ASSIGNMENT-RULES.md)).
 - **No setting to change.** Every booking link, email link, embed option and permission works as before. The old
   addresses of Settings, Integrations, the Activity log, People, Branding and Workspace open the new Settings dialog.
+- **Migrate turns off OAuth self-registration** (OAuth Settings `enable_dynamic_client_registration`, on in Frappe by
+  default), so nobody can create an OAuth client while signed out. A site where an app already registered itself
+  keeps it on; staff can switch it in Settings › Sign-in for other apps.
+- **No way to sign in can be turned off last any more,** whatever the path (Settings, Desk or REST): a save or delete
+  of System Settings, a Social Login Key or LDAP Settings that would leave no way in is refused with
+  `LastWayInError` (HTTP 417). Only a provider the sign-in page shows counts (on, client ID, base address and a
+  stored secret). "Allow people to create an account" moved from Settings › System to Settings › Sign-in.
 
 ### Changed
 
@@ -125,6 +153,10 @@ run `bench build --app benchpress_scheduler`.
 
 ### Added
 
+- **Settings › Sign-in and Sign-in for other apps** (Benchpress staff): every way in on one list with the lock-out
+  guard, sign-in providers (Google, Office 365, GitHub, Facebook, Salesforce, Keycloak, fairlogin and custom ones) on
+  Frappe's Social Login Key, and OAuth clients on Frappe's OAuth Client. The sign-in page lists providers A to Z, in two
+  columns from four on.
 - **Background jobs that do not run.** When background jobs are switched on but no worker runs them (the
   every-minute job is overdue), Health and the admin dashboard say "Background jobs are not running" and ask whoever
   runs the server to check the background workers. `admin.get_health` has a new `jobs_stalled` key.

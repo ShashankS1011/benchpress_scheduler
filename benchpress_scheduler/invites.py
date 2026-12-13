@@ -5,23 +5,32 @@ the name and time zone typed for a host travel on the invitation (`extra_invite_
 and `after_accept` below creates their Scheduler Host row. Frappe gives an invited user Desk access; hosts and admins
 never use Desk (SEC-09), so the user is made a Website User unless one of their roles opens Desk.
 
-Frappe's resend has no limit: `resend_invitation` wraps it (hooks.py `override_whitelisted_methods`)."""
+Frappe's invite, resend and cancel have no limit, so this module wraps them (hooks.py `override_whitelisted_methods`),
+the role check first so a refused caller never uses up a limit:
+- one admin: 10 resends an hour, 50 invites and 50 cancels an hour;
+- one address: 3 invitation emails sent again in 24 hours (D-25). A resend counts, and so does an invite to someone
+  who already has an account: that is how a host invited before User Invitation gets the invitation again."""
 
 import re
 
 import frappe
+from frappe.core.api.user_invitation import cancel_invitation as frappe_cancel_invitation
+from frappe.core.api.user_invitation import invite_by_email as frappe_invite_by_email
 from frappe.core.api.user_invitation import resend_invitation as frappe_resend_invitation
 from frappe.core.doctype.user_invitation.user_invitation import UserInvitation
 from frappe.model.naming import append_number_if_name_exists
 from frappe.rate_limiter import rate_limit
 
+from benchpress_scheduler.engine import ratelimit
 from benchpress_scheduler.engine.validation import RESERVED_SLUGS, check_timezone, known_zone, plain
 
 APP_NAME = "benchpress_scheduler"
 HOST_ROLE = "Scheduler Host"
 SLUG_BASE = "host"
-RESEND_PER_INVITATION = (3, 86400)
+SENDS_AGAIN_PER_ADDRESS = (3, 86400)
+SENDS_AGAIN_SCOPE = "invitation_sent_again"
 RESEND_PER_ADMIN = (10, 3600)
+CHANGES_PER_ADMIN = (50, 3600)
 
 
 def after_accept(invitation, user, user_inserted: bool):
@@ -59,13 +68,56 @@ def get_free_slug(full_name: str) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
+def invite_by_email(emails: str, roles: list[str], redirect_to_path: str, app_name: str = "frappe", **kwargs):
+	# the same signature as Frappe's: its `extra_invite_params` arrive as keyword arguments
+	UserInvitation.validate_role(app_name)
+	return invite_within_limits(emails, roles, redirect_to_path, app_name, **kwargs)
+
+
+@frappe.whitelist(methods=["POST"])
 def resend_invitation(name: str, app_name: str) -> None:
-	# the role check comes first, so a refused caller never uses up an invitation's resends
 	UserInvitation.validate_role(app_name)
 	return resend_within_limits(name, app_name)
 
 
-@rate_limit(key="name", limit=RESEND_PER_INVITATION[0], seconds=RESEND_PER_INVITATION[1], ip_based=False)
+@frappe.whitelist(methods=["PATCH", "POST"])
+def cancel_invitation(name: str, app_name: str):
+	UserInvitation.validate_role(app_name)
+	return cancel_within_limits(name, app_name)
+
+
+@rate_limit(limit=CHANGES_PER_ADMIN[0], seconds=CHANGES_PER_ADMIN[1], user_based=True, ip_based=False)
+def invite_within_limits(emails: str, roles: list[str], redirect_to_path: str, app_name: str, **kwargs):
+	if app_name == APP_NAME:
+		addresses = frappe.utils.split_emails(emails)
+		existing = frappe.get_all("User", filters={"name": ("in", addresses)}, pluck="name") if addresses else []
+		for address in existing:
+			count_sent_again(address)
+	return frappe_invite_by_email(emails, roles, redirect_to_path, app_name, **kwargs)
+
+
 @rate_limit(limit=RESEND_PER_ADMIN[0], seconds=RESEND_PER_ADMIN[1], user_based=True, ip_based=False)
 def resend_within_limits(name: str, app_name: str) -> None:
+	email = frappe.db.get_value("User Invitation", name, "email") if app_name == APP_NAME else None
+	if email:
+		count_sent_again(email)
 	return frappe_resend_invitation(name, app_name)
+
+
+@rate_limit(limit=CHANGES_PER_ADMIN[0], seconds=CHANGES_PER_ADMIN[1], user_based=True, ip_based=False)
+def cancel_within_limits(name: str, app_name: str):
+	return frappe_cancel_invitation(name, app_name)
+
+
+def count_sent_again(email: str):
+	"""One more invitation email sent again to `email`; refused past the limit, with words for the admin."""
+	try:
+		ratelimit.hit(SENDS_AGAIN_SCOPE, email.strip().lower(), *SENDS_AGAIN_PER_ADDRESS)
+	except frappe.RateLimitExceededError:
+		frappe.clear_last_message()
+		frappe.throw(
+			frappe._("{0} was sent an invitation again {1} times in the last 24 hours. Try again tomorrow.").format(
+				email, SENDS_AGAIN_PER_ADDRESS[0]
+			),
+			frappe.RateLimitExceededError,
+		)

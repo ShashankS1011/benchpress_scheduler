@@ -2,6 +2,7 @@
 # Patches that run before the DocTypes are synced. They must not need a new column or table.
 benchpress_scheduler.patches.canonical_time_zones
 benchpress_scheduler.patches.hosts_are_website_users
+benchpress_scheduler.patches.booking_history_to_version
 
 [post_model_sync]
 # Patches that run after the DocTypes are synced: new columns and tables exist here.

@@ -31,11 +31,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import frappe
-from frappe.query_builder.functions import Coalesce, Max
 from frappe.utils import validate_email_address
 
 from benchpress_scheduler.api._common import invalid, sched_error
 from benchpress_scheduler.engine import assign as _assign
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import slots as _slots
 from benchpress_scheduler.engine import tokens as _tokens
 from benchpress_scheduler.engine import tz as _tz
@@ -292,13 +292,6 @@ def _transaction(work, set_wait: bool = True):
 			_set_wait(previous)
 
 
-def _history(doc, action, actor, now, *, from_start=None, to_start=None, note=""):
-	doc.append(
-		"history",
-		{"at_utc": now, "actor": (actor or "system")[:140], "action": action, "from_start_utc": from_start, "to_start_utc": to_start, "note": note or ""},
-	)
-
-
 def _reminder_rows(ev, start, now) -> list[dict]:
 	rows = []
 	for r in ev.get("reminders") or []:
@@ -444,7 +437,6 @@ def create(
 	consent: bool = False,
 	idempotency_key: str | None = None,
 	created_by: str = "Invitee",
-	actor: str | None = None,
 	now: datetime | None = None,
 ) -> BookingResult:
 	"""Create a booking for `event_type` (name or doc) starting at `start` (naive UTC or ISO Z).
@@ -547,7 +539,6 @@ def create(
 			doc.append("hosts", r)
 		for r in _reminder_rows(ev, start, now):
 			doc.append("reminders", r)
-		_history(doc, "created", actor or ("invitee" if created_by == "Invitee" else "host"), now, to_start=start)
 		doc.insert(ignore_permissions=True)
 		# 6b. job rows in the same transaction (no HTTP)
 		outbox.plan(doc, "pending" if pending else "created", token)
@@ -702,8 +693,8 @@ def _reschedule(name, start, key, actor, now, expected_hash) -> BookingResult:
 		doc.set("reminders", [])
 		for r in _reminder_rows(ev, start, now):
 			doc.append("reminders", r)
-		_history(doc, "rescheduled", actor, now, from_start=old, to_start=start)
-		doc.save(ignore_permissions=True)
+		history.set_entry(doc, "rescheduled", actor, from_start=old, to_start=start)
+		doc.save(ignore_permissions=True, ignore_version=False)
 		outbox.plan(doc, "rescheduled", token)
 		if dropped:
 			_remember_dropped_events(doc, dropped)
@@ -752,8 +743,8 @@ def cancel(name: str, reason: str = "", actor: str = "host", *, now: datetime | 
 		doc.status = "Cancelled"
 		doc.cancel_reason = reason
 		doc.sequence = int(doc.sequence or 0) + 1
-		_history(doc, "cancelled", actor, now, from_start=doc.start_utc, note=reason)
-		doc.save(ignore_permissions=True)
+		history.set_entry(doc, "cancelled", actor, from_start=doc.start_utc, note=reason)
+		doc.save(ignore_permissions=True, ignore_version=False)
 		outbox.plan(doc, "cancelled")
 		return doc.name
 
@@ -795,8 +786,8 @@ def _decide(name, new_status, reason, actor, now):
 		if new == "Confirmed":
 			# R-10: a reminder that fell due while the request waited is dropped, not sent next to the confirmation
 			doc.set("reminders", [r for r in doc.reminders or [] if r.sent_at_utc or (r.due_at_utc and r.due_at_utc > now)])
-		_history(doc, action, "system" if new == "Expired" else actor, now, from_start=doc.start_utc, note=reason if new == "Declined" else "")
-		doc.save(ignore_permissions=True)
+		history.set_entry(doc, action, "system" if new == "Expired" else actor, from_start=doc.start_utc, note=reason if new == "Declined" else "")
+		doc.save(ignore_permissions=True, ignore_version=False)
 		outbox.plan(doc, "created" if new == "Confirmed" else "cancelled")
 		return doc.name
 
@@ -825,8 +816,8 @@ def _system_move(name: str, expect: str, new: str, action: str, due_field: str, 
 
 	It does what the document save does for these two moves (Pending to Expired, Confirmed to Completed) and
 	nothing else: the status, the host rows' lock keys (the booking is no longer active, so its slot is free),
-	one history row by "system". That is 5 statements instead of a full load and save of the document and its
-	three child tables. The row lock and the status check make it safe against a guest or host who changes the
+	one Version by Administrator (the system). That is 4 statements instead of a full load and save of the document
+	and its two child tables. The row lock and the status check make it safe against a guest or host who changes the
 	booking at the same moment. Returns False when the booking is no longer in that state."""
 	row = frappe.db.get_value(BOOKING, name, ["status", "start_utc", due_field], as_dict=True, for_update=True)
 	if not row or row.status != expect or not row.get(due_field) or row[due_field] > now:
@@ -840,29 +831,7 @@ def _system_move(name: str, expect: str, new: str, action: str, due_field: str, 
 		.where(booking_host.parenttype == BOOKING)
 		.where(booking_host.lock_key.isnotnull())
 	).run()
-	history = frappe.qb.DocType("Scheduler Booking History")
-	last = (
-		frappe.qb.from_(history)
-		.select(Coalesce(Max(history.idx), 0))
-		.where(history.parent == name)
-		.where(history.parenttype == BOOKING)
-		.where(history.parentfield == "history")
-	).run()[0][0]
-	frappe.get_doc(
-		{
-			"doctype": "Scheduler Booking History",
-			"parent": name,
-			"parenttype": BOOKING,
-			"parentfield": "history",
-			"idx": int(last) + 1,
-			"at_utc": now,
-			"actor": "system",
-			"action": action,
-			"from_start_utc": row.start_utc,
-			"to_start_utc": None,
-			"note": "",
-		}
-	).db_insert()
+	history.add_entry(name, action, changed=[("status", expect, new)], from_start=row.start_utc)
 	changed()
 	return True
 
@@ -922,7 +891,7 @@ def expire_pending(
 def complete_finished(
 	now: datetime | None = None, limit: int = 200, names: list[str] | None = None, budget: float = SYSTEM_BUDGET_SECONDS
 ) -> int:
-	"""Confirmed bookings whose meeting has ended become Completed (history row by "system"). Returns how many."""
+	"""Confirmed bookings whose meeting has ended become Completed (a Version by the system). Returns how many."""
 	now = _now(now)
 	return _system_sweep(
 		{"status": "Confirmed", "end_utc": ("<=", now)},

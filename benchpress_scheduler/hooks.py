@@ -88,7 +88,7 @@ doc_events = {
 	},
 	# without it Frappe's home page check clears home_page = product on the save that turns the page on
 	"Website Settings": {"before_validate": "benchpress_scheduler.landing.allow_home_page"},
-	# Settings › Profile saves the person's own User through frappe.client
+	# Settings › Profile saves the person's own User through frappe.client; before Frappe's validate clears new_password
 	"User": {"before_validate": "benchpress_scheduler.user_account.check_own_account"},
 	# the lock-out guard (sign_in_guard.py): Frappe guards only the System Settings path, and counts incomplete keys
 	"System Settings": {"before_validate": "benchpress_scheduler.sign_in_guard.check_system_settings"},
@@ -123,8 +123,10 @@ user_invitation = {
 	"after_accept": ["benchpress_scheduler.invites.after_accept"],
 }
 override_whitelisted_methods = {
-	# Frappe's resend has no limit (invites.py)
+	# Frappe's invite, resend and cancel have no limit (invites.py)
+	"frappe.core.api.user_invitation.invite_by_email": "benchpress_scheduler.invites.invite_by_email",
 	"frappe.core.api.user_invitation.resend_invitation": "benchpress_scheduler.invites.resend_invitation",
+	"frappe.core.api.user_invitation.cancel_invitation": "benchpress_scheduler.invites.cancel_invitation",
 	# Google returns to Frappe's OAuth callback, which raises on a bad state or token answer; this one redirects
 	# to the integrations page for the app's own two Google apps and leaves any other one to Frappe.
 	"frappe.integrations.doctype.connected_app.connected_app.callback": "benchpress_scheduler.api.oauth.connected_app_callback",

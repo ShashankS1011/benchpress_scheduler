@@ -5,7 +5,8 @@ Run: bench --site scheduler.localhost run-tests --app benchpress_scheduler --mod
 
   frappe.core.api.user_invitation.invite_by_email   a Scheduler Admin invites hosts; a System Manager also admins
   invites.after_accept                               the accepted user is a Website User with a Scheduler Host row
-  invites.resend_invitation                          Frappe's resend, 3 per invitation a day and 10 per admin an hour
+  invites.invite_by_email / resend_invitation /      Frappe's, limited: 3 invitations sent again per address a day,
+  cancel_invitation                                  10 resends and 50 invites or cancels per admin an hour
   admin.list_invite_states                           one row per Scheduler Host, with the pending invitation to resend
 
 Users t19i.* are made in setUpClass and removed in tearDownClass; invitations are made inside each test and rolled
@@ -37,9 +38,9 @@ USERS = {
 INVITES = [f"t19i.inv{n}@example.com" for n in range(1, 6)]
 APP = invites.APP_NAME
 ROW_KEYS = {"name", "signed_in", "invited_at", "can_resend", "invitation"}
-HOST_DICT_KEYS = {"name", "user", "display_name", "slug", "timezone", "is_active", "user_enabled", "upcoming", "teams"}
+HOST_DICT_KEYS = {"name", "user", "display_name", "slug", "timezone", "photo", "is_active", "user_enabled", "upcoming", "teams"}
 STAMP = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
-COUNTER = "rl:benchpress_scheduler.invites.resend_within_limits"
+COUNTERS = ("rl:benchpress_scheduler.invites.", f"sched_rl:{invites.SENDS_AGAIN_SCOPE}:")
 
 
 def _remove_users():
@@ -70,7 +71,8 @@ def _host_row(email, slug):
 
 
 def _clear_counters():
-	frappe.cache.delete_keys(COUNTER)
+	for counter in COUNTERS:
+		frappe.cache.delete_keys(counter)
 
 
 class TestInvitations(IntegrationTestCase):
@@ -105,7 +107,7 @@ class TestInvitations(IntegrationTestCase):
 		for p in reversed(self._patches):
 			p.stop()
 		frappe.local.request = None
-		frappe.form_dict = frappe._dict()
+		frappe.local.form_dict = frappe._dict()
 		frappe.db.rollback()
 		frappe.set_user("Administrator")
 		_clear_counters()
@@ -131,10 +133,17 @@ class TestInvitations(IntegrationTestCase):
 
 	def resend(self, name, user=ADMIN):
 		"""Frappe's resend through the override, as a POST request so the rate limits count."""
-		frappe.local.request = SimpleNamespace(method="POST", path="/api/method/frappe.core.api.user_invitation.resend_invitation")
-		frappe.form_dict = frappe._dict(name=name, app_name=APP)
+		return self.post(user, invites.resend_invitation, name=name, app_name=APP)
+
+	def invite_limited(self, email, user=ADMIN):
+		"""Frappe's invite through the override (the People screen's call), as a POST request."""
+		return self.post(user, invites.invite_by_email, emails=email, roles=["Scheduler Host"], redirect_to_path="/scheduler", app_name=APP)
+
+	def post(self, user, fn, **args):
+		frappe.local.request = SimpleNamespace(method="POST", path="/api/method/x")
+		frappe.local.form_dict = frappe._dict(args)
 		try:
-			return rest.status_of(user, invites.resend_invitation, name, APP)
+			return rest.status_of(user, fn, **args)
 		finally:
 			frappe.local.request = None
 
@@ -198,6 +207,14 @@ class TestInvitations(IntegrationTestCase):
 		self.assertNotIn("frappe", html.lower())
 		self.assertIn("3 days", html)
 
+	def test_the_expired_and_cancelled_emails_are_in_the_scheduler_look_and_name_nobody(self):
+		for template, heading in (("user_invitation_expired", "has expired"), ("user_invitation_cancelled", "was cancelled")):
+			html = frappe.render_template(f"templates/emails/{template}.html", {"title": "Benchpress Scheduler"})
+			self.assertIn(heading, html, template)
+			self.assertNotIn("site administrator", html, template)
+			self.assertNotIn("frappe", html.lower(), template)
+			self.assertNotIn("email-title", html, template)  # Frappe's own markup is replaced
+
 	def test_the_invite_address_leads_to_frappes_accept_method(self):
 		from frappe.website.path_resolver import resolve_redirect
 
@@ -213,7 +230,7 @@ class TestInvitations(IntegrationTestCase):
 		self.invite(INVITES[0], host_full_name="Demo One")
 		pending = rest.call_as(ADMIN, get_pending_invitations, APP)
 		self.assertIn(INVITES[0], {row["email"] for row in pending})
-		self.assertIn(INVITES[0], _setup.pending_invitations())
+		self.assertIn(INVITES[0], _setup.get_pending_invitations([INVITES[0], INVITES[1]]))
 		people = next(s for s in rest.call_as(ADMIN, _setup.setup_state)["workspace"]["steps"] if s["key"] == "people")
 		self.assertGreaterEqual(people["detail"]["invited"], 1)
 		with self.assertRaises(frappe.PermissionError):
@@ -276,8 +293,9 @@ class TestInvitations(IntegrationTestCase):
 		self.assertEqual(self.resend(invitation.name), 417)  # accepted: nothing to send again
 		self.assertEqual(self.resend("no-such-invitation"), 417)
 
-	def test_three_resends_per_invitation_in_24_hours(self):
-		self.assertEqual(invites.RESEND_PER_INVITATION, (3, 86400))
+	def test_three_sends_again_per_address_in_24_hours(self):
+		"""D-25: the limit is on the address, so cancelling and inviting again does not reset it."""
+		self.assertEqual(invites.SENDS_AGAIN_PER_ADDRESS, (3, 86400))
 		self.invite(INVITES[0])
 		self.invite(INVITES[1])
 		first, second = self.invitation(INVITES[0]).name, self.invitation(INVITES[1]).name
@@ -285,9 +303,30 @@ class TestInvitations(IntegrationTestCase):
 			for n in range(3):
 				self.assertEqual(self.resend(first), 200, f"resend {n + 1}")
 			self.assertEqual(self.resend(first), 429)
-			self.assertEqual(self.resend(first, user=ADMIN2), 429)  # the limit is on the invitation
-			self.assertEqual(self.resend(second), 200)  # another invitation is not touched by it
-			self.assertEqual(send.call_count, 4)
+			self.assertEqual(self.resend(first, user=ADMIN2), 429)  # the limit is on the address
+			self.assertEqual(self.resend(second), 200)  # another address is not touched by it
+			self.assertEqual(self.post(ADMIN, invites.cancel_invitation, name=first, app_name=APP), 200)
+			self.invite(INVITES[0])
+			self.assertEqual(self.resend(self.invitation(INVITES[0]).name), 429)  # a new invitation, the same address
+			self.assertEqual(send.call_count, 5)  # three resends, the other address's one, and the new invitation
+
+	def test_inviting_someone_with_an_account_again_counts_as_sending_again(self):
+		"""A host invited before User Invitation gets Resend as a fresh invitation: the same limit applies."""
+		with patch("frappe.core.doctype.user_invitation.user_invitation.UserInvitation.send_invitation_mail"):
+			self.assertEqual(self.invite_limited(HOST2), 200)
+			name = self.invitation(HOST2).name
+			self.assertEqual(self.resend(name), 200)
+			self.assertEqual(self.resend(name), 200)
+			self.assertEqual(self.resend(name), 429)
+			self.assertEqual(self.invite_limited(INVITES[2]), 200)  # a new address is not counted
+
+	def test_invite_and_cancel_check_the_role_before_the_limits(self):
+		self.invite(INVITES[0])
+		name = self.invitation(INVITES[0]).name
+		for user in (HOST, NOROLE, "Guest"):
+			self.assertEqual(self.invite_limited(INVITES[1], user=user), 403, user)
+			self.assertEqual(self.post(user, invites.cancel_invitation, name=name, app_name=APP), 403, user)
+		self.assertEqual(frappe.db.get_value("User Invitation", name, "status"), "Pending")
 
 	def test_ten_resends_per_admin_in_an_hour(self):
 		self.assertEqual(invites.RESEND_PER_ADMIN, (10, 3600))
@@ -314,8 +353,7 @@ class TestInvitations(IntegrationTestCase):
 				self.assertEqual(self.resend(name), 200)
 			self.assertEqual(send.call_count, 3)
 
-	def test_the_override_replaces_frappes_resend(self):
-		self.assertEqual(
-			frappe.get_hooks("override_whitelisted_methods")["frappe.core.api.user_invitation.resend_invitation"],
-			["benchpress_scheduler.invites.resend_invitation"],
-		)
+	def test_the_overrides_replace_frappes_invite_resend_and_cancel(self):
+		overrides = frappe.get_hooks("override_whitelisted_methods")
+		for method in ("invite_by_email", "resend_invitation", "cancel_invitation"):
+			self.assertEqual(overrides[f"frappe.core.api.user_invitation.{method}"], [f"benchpress_scheduler.invites.{method}"])

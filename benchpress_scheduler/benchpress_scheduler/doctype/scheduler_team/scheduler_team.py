@@ -1,10 +1,15 @@
-"""A team of hosts. Checked here and nowhere else, so a save through REST names each wrong field (`data.fields`)."""
+"""A team of hosts. Checked here and nowhere else, so a save through REST names each wrong field (`data.fields`).
+
+Only an admin changes who is in a team and who manages it (SEC-03): `members` is at permission level 1, which hosts
+only read. A team manager edits the name, description and the team's event types; adding a host would publish that
+host's calendar without consent. Frappe keeps the stored rows when a manager sends others, and refuses a write to a
+member row itself (REST v2 on Scheduler Team Member) for want of write at that level."""
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from benchpress_scheduler.engine.validation import FieldErrors, check_slug, is_privileged, plain, safe_file_url
+from benchpress_scheduler.engine.validation import FieldErrors, check_slug, plain, safe_file_url
 from benchpress_scheduler.unique_fields import UniqueFieldErrors
 
 MAX_MEMBERS = 200
@@ -15,7 +20,6 @@ class SchedulerTeam(UniqueFieldErrors, Document):
 	UNIQUE_FIELD_MESSAGES = {"slug": "This slug is already taken."}
 
 	def validate(self):
-		self.check_members_unchanged()
 		self.removed_hosts = self.get_removed_hosts()
 		self.collect_field_errors().raise_if_any(title=_("Check the team"))
 
@@ -65,17 +69,6 @@ class SchedulerTeam(UniqueFieldErrors, Document):
 			if row.host in seen:
 				frappe.throw(_("Row {0}: this host is already in the team.").format(row.idx))
 			seen.add(row.host)
-
-	def check_members_unchanged(self):
-		"""Only an admin changes who is in a team and who manages it (SEC-03). A team manager edits the name,
-		description and the team's event types; adding a host would publish that host's calendar without consent."""
-		before = self.get_doc_before_save()
-		if not before or is_privileged():
-			return
-		saved = [(row.host, int(row.is_manager or 0)) for row in before.members or []]
-		current = [(row.host, int(row.is_manager or 0)) for row in self.members or []]
-		if sorted(saved) != sorted(current):
-			frappe.throw(_("Only an admin can change the members of a team."), frappe.PermissionError)
 
 	def get_removed_hosts(self) -> set:
 		before = self.get_doc_before_save()

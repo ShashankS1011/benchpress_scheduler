@@ -6,6 +6,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import get_datetime
 
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine.slots import MAX_BOOKING_SPAN
 from benchpress_scheduler.engine.validation import bad, plain, utcnow
 
@@ -16,13 +17,13 @@ MOVES = {
 	"Confirmed": {"Cancelled", "Completed"},
 	"Completed": {"No-show"},
 }
-HISTORY_FIELDS = ("at_utc", "actor", "action", "from_start_utc", "to_start_utc", "note", "idx")
 MAX_ANSWERS_BYTES = 8 * 1024
 
 
 class SchedulerBooking(Document):
 	"""Written only by engine/booking.py (hosts and admins have read-only DocType rights, plan §2.4).
-	The rules below hold for every writer: status moves, append-only history, the lock key backstop."""
+	The rules below hold for every writer: status moves, the lock key backstop. The history is Frappe's Version
+	(`track_changes`, engine/history.py)."""
 
 	def autoname(self):
 		if not self.booking_uid:
@@ -40,9 +41,18 @@ class SchedulerBooking(Document):
 		self._check_times()
 		self._check_invitee()
 		self._check_text_fields()
-		self._check_history_append_only()
 		self._fill_kind_and_session()
 		self._set_lock_keys()
+
+	def on_trash(self):
+		# the history went with the booking when it was a child table; Frappe keeps Versions of deleted documents
+		frappe.db.delete("Version", {"ref_doctype": self.doctype, "docname": self.name})
+
+	def save_version(self):
+		"""The Version's owner is the history's actor (engine/history.set_entry): an invitee's or the system's change is
+		written as Guest or Administrator whoever is signed in."""
+		with history.acting_as(self.flags.history_user):
+			super().save_version()
 
 	# -- rules
 	def _check_status(self):
@@ -91,21 +101,6 @@ class SchedulerBooking(Document):
 				bad(_("A host is listed twice."))  # the lists and reports count a booking once per host row
 			seen.add(row.host)
 
-	def _check_history_append_only(self):
-		"""A saved history row cannot be edited, removed or reordered (plan §4.3, R-AUD-01)."""
-		before = self.get_doc_before_save()
-		if not before:
-			return
-		saved = {row.name: row for row in before.history or []}
-		current = {r.name: r for r in (self.history or []) if r.name in saved}
-		if set(saved) - set(current):
-			bad(_("Booking history cannot be deleted."))
-		for name, old in saved.items():
-			new = current[name]
-			for field in HISTORY_FIELDS:
-				if _norm(old.get(field)) != _norm(new.get(field)):
-					bad(_("Booking history cannot be changed."))
-
 	def _fill_kind_and_session(self):
 		if not self.kind and self.event_type:
 			self.kind = frappe.db.get_value("Scheduler Event Type", self.event_type, "kind")
@@ -127,14 +122,6 @@ class SchedulerBooking(Document):
 
 def _stamp(value) -> str:
 	return get_datetime(value).strftime("%Y-%m-%d %H:%M:%S")
-
-
-def _norm(value):
-	if value in (None, ""):
-		return ""
-	if hasattr(value, "year") and hasattr(value, "hour"):
-		return _stamp(value)
-	return str(value)
 
 
 def on_doctype_update():

@@ -232,7 +232,7 @@ class TestAdminApi(IntegrationTestCase):
 		self.assertEqual(listed[self.w.host_m.name]["teams"], [self.w.team.title])
 		self.assertEqual(listed[hb]["teams"], [])
 		self.assertEqual(
-			set(listed[hb]), {"name", "user", "display_name", "slug", "timezone", "is_active", "teams", "user_enabled", "upcoming"}
+			set(listed[hb]), {"name", "user", "display_name", "slug", "timezone", "photo", "is_active", "teams", "user_enabled", "upcoming"}
 		)
 
 	# -- health -----------------------------------------------------------------------------------------

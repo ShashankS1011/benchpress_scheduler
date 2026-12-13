@@ -141,10 +141,44 @@ class TestAuthPages(IntegrationTestCase):
 		out = auth_pages.login_settings(ctx)
 		self.assertEqual((out["signup"], out["password_login"], out["email_link"]), (True, False, True))
 		self.assertEqual(out["ldap_method"], "frappe.integrations.doctype.ldap_settings.ldap_settings.login")
-		self.assertEqual([p["label"] for p in out["providers"]], ["Google", "acme_sso"])
+		self.assertEqual([p["label"] for p in out["providers"]], ["acme_sso", "Google"])  # A to Z by label
 		self.assertTrue(all("<" not in str(v) for p in out["providers"] for v in p.values()))  # never HTML
 		ctx.ldap_settings = {"enabled": True, "method": "import os; x"}
 		self.assertEqual(auth_pages.login_settings(ctx)["ldap_method"], "")
+
+	def test_providers_come_sorted_a_to_z_with_their_icons_from_one_query(self):
+		google = frappe.new_doc("Social Login Key")
+		google.update(google.get_social_login_provider("Google"))
+		google.update({"social_login_provider": "Google", "client_id": "cid", "client_secret": "secret"})
+		google.insert(ignore_permissions=True)
+		ctx = frappe._dict(
+			provider_logins=[
+				{"name": "salesforce", "provider_name": "Salesforce", "auth_url": "https://login.example.com/s"},
+				{"name": "google", "provider_name": "Google", "auth_url": "https://accounts.example.com/o"},
+				{"name": "acme_sso", "provider_name": "acme SSO", "auth_url": "https://sso.example.com/a"},
+			]
+		)
+		with mock.patch.object(frappe, "get_all", wraps=frappe.get_all) as get_all, mock.patch.object(
+			frappe.db, "get_value", wraps=frappe.db.get_value
+		) as get_value:
+			providers = auth_pages.login_settings(ctx)["providers"]
+		self.assertEqual([p["label"] for p in providers], ["acme SSO", "Google", "Salesforce"])
+		self.assertEqual([c.args[0] for c in get_all.call_args_list], ["Social Login Key"])
+		self.assertFalse([c for c in get_value.call_args_list if c.args and c.args[0] == "Social Login Key"])
+		icons = {p["name"]: p["icon"] for p in providers}
+		self.assertEqual(icons, {"acme_sso": "", "google": "/assets/frappe/icons/social/google.svg", "salesforce": ""})
+
+	def test_the_boot_branding_comes_from_the_branding_module(self):
+		from benchpress_scheduler import branding
+		from benchpress_scheduler.www import login, scheduler
+
+		self.assertFalse(hasattr(scheduler, "get_branding"))  # the alias for auth_pages is gone
+		frappe.set_user("Guest")
+		request("/login")
+		with mock.patch.object(auth_pages, "get_public_branding", wraps=branding.get_public_branding) as public:
+			ctx = login.get_context(frappe._dict())
+		public.assert_called_once()
+		self.assertNotIn("email_footer_text", ctx.boot["sched_boot"]["branding"])
 
 	# -- /update-password and /welcome --------------------------------------------------------------------------
 	def test_update_password_keeps_frappes_context(self):

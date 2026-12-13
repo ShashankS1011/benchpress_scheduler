@@ -15,6 +15,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from benchpress_scheduler.api import reports as api
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.validation import utcnow
 from benchpress_scheduler.tests import factory
@@ -38,7 +39,6 @@ def insert_booking(event, host, start, *, status="Confirmed", minutes=30, tag="x
 			"is_demo": 1,
 			"no_show": no_show,
 			"hosts": [{"host": host, "role": "Organizer"}],
-			"history": [{"at_utc": start, "actor": "invitee", "action": "created", "to_start_utc": start}],
 			**kw,
 		}
 	)
@@ -273,7 +273,7 @@ class TestApiReports(IntegrationTestCase):
 	# -- no-show ---------------------------------------------------------------------------------------
 
 	def history(self, name):
-		return [h.action for h in frappe.get_doc("Scheduler Booking", name).history]
+		return [(h.action, h.actor) for h in history.get_entries(frappe.get_doc("Scheduler Booking", name))]
 
 	def test_mark_and_undo_no_show_with_history(self):
 		target = self.held[1]
@@ -283,11 +283,11 @@ class TestApiReports(IntegrationTestCase):
 		self.assertTrue(out["no_show"])
 		self.assertEqual(out["no_show_by"], self.w.emails["host_a"])
 		self.assertTrue(out["no_show_at"])
-		self.assertEqual(self.history(target.name), before + ["no_show_marked"])
+		self.assertEqual(self.history(target.name), before + [("no_show_marked", self.w.emails["host_a"])])
 		self.assertEqual(frappe.db.get_value("Scheduler Booking", target.name, "status"), "Confirmed")
 		# marking twice changes nothing
 		api.set_no_show(target.name, True)
-		self.assertEqual(self.history(target.name), before + ["no_show_marked"])
+		self.assertEqual(self.history(target.name), before + [("no_show_marked", self.w.emails["host_a"])])
 		# the report moves it from held to no-show
 		rep = self.report(self.w.emails["admin"], event_type=self.w.event_a.name)
 		self.assertEqual((rep["kpis"]["held"]["value"], rep["kpis"]["no_show"]["value"]), (2, 1))
@@ -301,7 +301,7 @@ class TestApiReports(IntegrationTestCase):
 		# undo
 		out = api.set_no_show(target.name, False)
 		self.assertFalse(out["no_show"])
-		self.assertEqual(self.history(target.name), before + ["no_show_marked", "no_show_cleared"])
+		self.assertEqual(self.history(target.name), before + [("no_show_marked", self.w.emails["host_a"]), ("no_show_cleared", self.w.emails["host_a"])])
 		doc = frappe.get_doc("Scheduler Booking", target.name)
 		self.assertFalse(doc.no_show_marked_by or doc.no_show_at_utc)
 

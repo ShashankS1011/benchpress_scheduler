@@ -36,6 +36,8 @@ const PAGES: Record<SettingsKey, Component> = {
   integrations: defineAsyncComponent(() => import('@/pages/host/Integrations.vue')),
   'activity-log': defineAsyncComponent(() => import('@/pages/host/IntegrationLog.vue')),
   system: defineAsyncComponent(() => import('@/pages/host/SystemSettings.vue')),
+  'sign-in': defineAsyncComponent(() => import('@/pages/host/SignInSettings.vue')),
+  'oauth-apps': defineAsyncComponent(() => import('@/pages/host/OAuthApps.vue')),
 }
 
 const route = useRoute()

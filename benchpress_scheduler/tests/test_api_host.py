@@ -17,7 +17,7 @@ A, B, C, ADM = "t16.a@example.com", "t16.b@example.com", "t16.c@example.com", "t
 FUTURE = "2031-03-03 09:00:00"
 FUTURE_END = "2031-03-03 09:30:00"
 WEEK = [{"weekday": d, "start_time": "09:00", "end_time": "17:00"} for d in ("Monday", "Tuesday")]
-HOST_FIELDS = ["name", "display_name", "slug", "bio", "time_format", "timezone", "user", "is_active"]
+HOST_FIELDS = ["name", "display_name", "slug", "bio", "time_format", "timezone", "is_active"]
 
 
 def as_user(user):
@@ -78,7 +78,20 @@ class TestApiHost(IntegrationTestCase):
 
 	# -- profile -----------------------------------------------------------------------------------------
 	def profile(self, user=A):
-		return rest.call_as(user, rest.get_value, "Scheduler Host", HOST_FIELDS, {"user": user})
+		"""The screen reads the host by name (boot data): a host may not filter hosts by `user`."""
+		name = frappe.db.get_value("Scheduler Host", {"user": user}, "name")
+		return rest.call_as(user, rest.get_value, "Scheduler Host", HOST_FIELDS, {"name": name})
+
+	def test_a_host_never_reads_another_hosts_address(self):
+		"""`user` (the email address) is at permission level 2: admins read it, hosts do not, not even to filter."""
+		rows = rest.call_as(A, rest.get_list, "Scheduler Host", fields=["name", "user", "display_name"], filters={"is_active": 1}, limit_page_length=50)
+		self.assertTrue(rows)
+		self.assertFalse(any(row.get("user") for row in rows))
+		self.assertIsNone(rest.call_as(A, rest.get, "Scheduler Host", self.hb.name).get("user"))
+		with self.assertRaises(frappe.PermissionError):
+			rest.call_as(A, rest.get_list, "Scheduler Host", fields=["name"], filters={"user": B})
+		rows = rest.call_as(ADM, rest.get_list, "Scheduler Host", fields=["name", "user"], filters={"user": B})
+		self.assertEqual([row["user"] for row in rows], [B])
 
 	def test_profile_roundtrip_and_slug_rules(self):
 		self.assertEqual(self.profile()["slug"], "t16-host-a")
@@ -345,9 +358,17 @@ class TestApiHost(IntegrationTestCase):
 			{"slug": "This slug is already taken."},
 		)
 
+	def stored_members(self):
+		return sorted(
+			(row.host, row.is_manager)
+			for row in frappe.get_all("Scheduler Team Member", filters={"parent": self.team.name}, fields=["host", "is_manager"])
+		)
+
 	def test_manager_edits_the_team_but_not_its_members(self):
-		"""SEC-03: a manager may rename the team; only an admin adds or removes members or changes managers."""
+		"""SEC-03: a manager may rename the team; only an admin adds or removes members or changes managers. `members` is
+		at permission level 1, so Frappe keeps the stored rows whatever a manager sends."""
 		same = [{"host": self.ha.name, "is_manager": 1}, {"host": self.hb.name, "is_manager": 0}]
+		stored = self.stored_members()
 		out = rest.call_as(A, rest.set_value, "Scheduler Team", self.team.name, {"title": "T16 Team renamed", "members": same})
 		self.assertEqual(out["title"], "T16 Team renamed")
 		for members in (
@@ -355,18 +376,38 @@ class TestApiHost(IntegrationTestCase):
 			[{"host": self.ha.name, "is_manager": 1}],  # remove a member
 			[{"host": self.ha.name, "is_manager": 1}, {"host": self.hb.name, "is_manager": 1}],  # promote a member
 		):
-			with self.assertRaises(frappe.PermissionError):
-				rest.call_as(A, rest.set_value, "Scheduler Team", self.team.name, "members", members)
-			frappe.db.rollback()
-		self.assertEqual(
-			sorted(frappe.get_all("Scheduler Team Member", filters={"parent": self.team.name}, pluck="host")),
-			sorted([self.ha.name, self.hb.name]),
-		)
+			rest.call_as(A, rest.set_value, "Scheduler Team", self.team.name, "members", members)
+			self.assertEqual(self.stored_members(), stored, members)
 		out = rest.call_as(ADM, rest.set_value, "Scheduler Team", self.team.name,
 			{"title": "T16 Team", "members": same + [{"host": self.hc.name, "is_manager": 0}]})
 		self.assertEqual(len(out["members"]), 3)
 		out = rest.call_as(ADM, rest.set_value, "Scheduler Team", self.team.name, "members", same)
 		self.assertEqual(len(out["members"]), 2)
+
+	def test_a_manager_cannot_change_a_member_row_through_rest_v2(self):
+		"""The member row itself (REST v2 on Scheduler Team Member): write needs permission level 1 on the parent's
+		`members`, which a manager does not have; a delete through frappe.client saves the parent, which keeps the rows."""
+		from frappe.api.v2 import delete_doc, update_doc
+
+		row = frappe.db.get_value("Scheduler Team Member", {"parent": self.team.name, "host": self.hb.name}, "name")
+		stored = self.stored_members()
+		frappe.set_user(A)
+		frappe.local.form_dict = frappe._dict(is_manager=1, host=self.hc.name)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				update_doc("Scheduler Team Member", row)
+		finally:
+			frappe.local.form_dict = frappe._dict()
+			frappe.set_user("Administrator")
+		self.assertEqual(self.stored_members(), stored)
+		frappe.set_user(A)
+		try:
+			delete_doc("Scheduler Team Member", row)
+		except frappe.PermissionError:
+			pass
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(self.stored_members(), stored)
 
 	def test_guest_and_wrong_role(self):
 		for call in (

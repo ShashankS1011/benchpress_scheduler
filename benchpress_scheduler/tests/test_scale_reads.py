@@ -255,7 +255,6 @@ class TestScaleReads(IntegrationTestCase):
 				"invitee_name": "Demo Invitee",
 				"invitee_email": "t37.edge@example.com",
 				"hosts": hosts,
-				"history": [{"at_utc": start, "actor": "invitee", "action": "created", "to_start_utc": start}],
 			}
 		).insert(ignore_permissions=True)
 

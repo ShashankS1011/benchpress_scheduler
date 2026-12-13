@@ -34,6 +34,7 @@ import {
 import { __ } from '@/i18n'
 import { api, ApiError } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { getMyHost } from '@/lib/myHost'
 import { toast } from '@/lib/toast'
 import { zoneOptions } from '@/lib/zones'
 import { isAdmin, session } from '@/stores/session'
@@ -117,7 +118,8 @@ async function load() {
   loading.value = true
   loadError.value = null
   try {
-    const p = await hostValues.fetch({ doctype: HOST, filters: { user: session.user }, fieldname: ['name', ...EDITED] })
+    const mine = await getMyHost()
+    const p = mine ? await hostValues.fetch({ doctype: HOST, filters: { name: mine }, fieldname: ['name', ...EDITED] }) : null
     if (!p?.name) throw Object.assign(new Error(__('You do not have a host profile yet. Ask an admin to invite you as a host.')), { status: 404 })
     hostName.value = p.name
     form.value = Object.assign({ display_name: '', slug: '', photo: '', bio: '', timezone: 'UTC' }, p, { time_format: fmt(p?.time_format) })

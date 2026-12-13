@@ -3,7 +3,8 @@
 // (lib/auth.ts). The hash picks the view, as on Frappe's own page: #login (default), #signup, #forgot and
 // #login-with-email-link. Two more states come from answers: the two-factor code step and "Signed in".
 // What is on comes from Frappe's login context (boot.auth, www/login.py): sign-up, the password form, social
-// logins, LDAP and login with an email link. Each is shown only when it is on.
+// logins, LDAP and login with an email link. Each is shown only when it is on. With password sign-in off the "or"
+// line goes and the providers lead.
 // Forms check on submit, then a field again when it is left; the first wrong field takes focus; errors are tied
 // to their field (UiForm / UiField). A changed view moves focus to its heading. While busy the button shows a
 // spinner and its busy words and the inputs are read-only.
@@ -13,6 +14,7 @@ import { __ } from '@/i18n'
 import { UiButton, UiForm, UiInput, UiLink } from '@/components/ui'
 import AuthAlert from '@/components/auth/AuthAlert.vue'
 import AuthDone from '@/components/auth/AuthDone.vue'
+import ProviderMark from '@/components/auth/ProviderMark.vue'
 import PasswordField from '@/components/auth/PasswordField.vue'
 import { orgName, pageTitleFor } from '@/stores/branding'
 import {
@@ -35,6 +37,9 @@ const auth = boot.auth || {}
 const signupOpen = ref(auth.signup === true)
 const passwordLogin = auth.password_login !== false
 const providers = auth.providers || []
+// From four providers on, two columns with the name only and the email link as a text link (owner, 12 Dec 2026,
+// design.md §6); a name over 16 characters on any button keeps them all in one column. The server sorts them A to Z.
+const providerGrid = providers.length >= 4 && providers.every((provider) => provider.label.length <= 16)
 const ldapMethod = auth.ldap_method || ''
 const emailLink = auth.email_link === true
 const kinds = auth.login_kinds?.length ? auth.login_kinds : ['email']
@@ -293,12 +298,25 @@ watch(view, (v) => {
         >
           {{ __('or') }}
         </p>
-        <UiButton v-for="p in providers" :key="p.name" :href="p.url" size="touch" class="auth-48 w-full" :data-testid="'provider-' + p.name">
-          <img v-if="p.icon" :src="p.icon" alt="" width="20" height="20" class="size-5" />
-          {{ __('Continue with {0}', [p.label]) }}
-        </UiButton>
+        <div v-if="providers.length" class="grid gap-3" :class="providerGrid ? 'grid-cols-2' : ''" :data-layout="providerGrid ? 'grid' : 'stack'" data-testid="login-providers">
+          <UiButton
+            v-for="p in providers"
+            :key="p.name"
+            :href="p.url"
+            size="touch"
+            class="auth-48 w-full min-w-0"
+            :aria-label="providerGrid ? __('Continue with {0}', [p.label]) : undefined"
+            :data-testid="'provider-' + p.name"
+          >
+            <ProviderMark :icon="p.icon" />
+            <span class="truncate">{{ providerGrid ? p.label : __('Continue with {0}', [p.label]) }}</span>
+          </UiButton>
+        </div>
+        <UiLink v-if="emailLink && providerGrid" href="#login-with-email-link" standalone class="justify-self-center text-sm" data-testid="login-email-link">
+          {{ __('Get a sign-in link by email') }}
+        </UiLink>
         <UiButton
-          v-if="emailLink"
+          v-else-if="emailLink"
           href="#login-with-email-link"
           size="touch"
           class="auth-48 w-full"

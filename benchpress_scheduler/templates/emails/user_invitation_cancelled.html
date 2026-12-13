@@ -1,0 +1,9 @@
+{#- Replaces Frappe's "invitation cancelled" email (invites.py). Frappe gives title. Nobody is named: an admin's name is
+    never shown to an invitee. -#}
+{%- import "benchpress_scheduler/templates/emails/bp_scheduler/account_part.html" as a -%}
+{%- set org = bp_account_mail().brand.name -%}
+{{ a.part(
+  "Your invitation was cancelled",
+  ["Your invitation to " ~ org ~ "'s booking workspace was cancelled. If that was a mistake, ask the person who invited you to send a new one."],
+  "", "",
+  "If you did not expect this email, you can ignore it.") }}

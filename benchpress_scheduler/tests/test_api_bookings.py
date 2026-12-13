@@ -12,6 +12,7 @@ from frappe.tests import IntegrationTestCase
 
 from benchpress_scheduler.api import host as api
 from benchpress_scheduler.engine import booking as eng
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.tests import factory
 
 BOOKING = "Scheduler Booking"
@@ -219,7 +220,7 @@ class TestGetBooking(Base):
 
 class TestWrites(Base):
 	def history_of(self, name):
-		return frappe.get_doc(BOOKING, name).history
+		return history.get_entries(frappe.get_doc(BOOKING, name))
 
 	def test_cancel_writes_history_naming_the_user_and_403_for_others(self):
 		w = self.w
@@ -264,10 +265,36 @@ class TestWrites(Base):
 		w = self.w
 		b = self.new_booking(w.event_rr.name, days=21, hour=10)
 		self.assertEqual(self.call("manager", "cancel_booking", uid=b.name)["status"], "Cancelled")
-		self.assertEqual(frappe.get_doc(BOOKING, b.name).history[-1].actor, w.emails["manager"])
+		self.assertEqual(self.history_of(b.name)[-1].actor, w.emails["manager"])
 		c = self.new_booking(w.event_rr.name, days=21, hour=11)
 		self.assertEqual(self.call("admin", "cancel_booking", uid=c.name)["status"], "Cancelled")
 		self.assertEqual(self.status_of("host_b", "cancel_booking", uid=self.new_booking(w.event_rr.name, days=21, hour=12).name), 403)
+
+	def test_a_host_never_sees_the_name_of_the_admin_who_acted(self):
+		w = self.w
+		b = self.new_booking(w.event_a.name, days=21, hour=13)
+		self.call("admin", "cancel_booking", uid=b.name, reason="Demo reason")
+		self.assertEqual(self.history_of(b.name)[-1].actor, w.emails["admin"])
+		admin_name = frappe.db.get_value("User", w.emails["admin"], "full_name")
+		self.assertEqual(self.call("host_a", "get_booking", uid=b.name)["history"][-1]["by"], "Admin")
+		self.assertEqual(self.call("admin", "get_booking", uid=b.name)["history"][-1]["by"], admin_name)
+		self.assertNotIn(admin_name, json.dumps(self.call("host_a", "get_booking", uid=b.name)["history"]))
+
+	def test_history_rows_keep_their_shape_and_times(self):
+		w = self.w
+		b = self.new_booking(w.event_a.name, days=21, hour=14)
+		new = b.start_utc + timedelta(hours=1)
+		self.call("host_a", "reschedule_booking", uid=b.name, start=new.strftime("%Y-%m-%dT%H:%M:%SZ"))
+		self.call("host_a", "cancel_booking", uid=b.name, reason="Demo reason")
+		rows = self.call("host_a", "get_booking", uid=b.name)["history"]
+		self.assertEqual([row["action"] for row in rows], ["created", "rescheduled", "cancelled"])
+		self.assertEqual({tuple(sorted(row)) for row in rows}, {("action", "at", "by", "from", "note", "to")})
+		iso = "%Y-%m-%dT%H:%M:%SZ"
+		self.assertEqual(rows[0]["to"], b.start_utc.strftime(iso), "the created row keeps the first start after a move")
+		self.assertEqual((rows[1]["from"], rows[1]["to"]), (b.start_utc.strftime(iso), new.strftime(iso)))
+		self.assertEqual((rows[2]["from"], rows[2]["note"]), (new.strftime(iso), "Demo reason"))
+		self.assertEqual(rows[0]["by"], b.invitee_name)
+		self.assertTrue(rows[0]["at"] <= rows[1]["at"] <= rows[2]["at"])
 
 	def test_reschedule_slots_count_the_own_slot_as_free(self):
 		w = self.w

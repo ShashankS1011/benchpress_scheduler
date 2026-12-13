@@ -17,6 +17,7 @@ import frappe
 import vobject
 from frappe.tests import IntegrationTestCase
 
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine.validation import utcnow
 from benchpress_scheduler.jobs import outbox, runner
 from benchpress_scheduler.notify import ics, mail
@@ -431,8 +432,8 @@ class TestPendingAndKinds(MailCase):
 	def test_rescheduled_and_cancelled_mail(self):
 		self.default_account()
 		old = future()
-		doc = self.booking(invitee_email="demo.invitee@example.com", start=old + timedelta(days=1), end=old + timedelta(days=1, minutes=30),
-			sequence=1, history=[{"at_utc": utcnow(), "actor": "invitee", "action": "rescheduled", "from_start_utc": old, "to_start_utc": old + timedelta(days=1)}])
+		doc = self.booking(invitee_email="demo.invitee@example.com", start=old + timedelta(days=1), end=old + timedelta(days=1, minutes=30), sequence=1)
+		history.add_entry(doc.name, "rescheduled", user="Guest", from_start=old)
 		self.send(doc, "rescheduled", TOKEN)
 		rows = self.queued(doc)
 		inv = self.by_to(rows, "demo.invitee@example.com")

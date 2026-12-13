@@ -40,6 +40,7 @@ from frappe.utils import cint, create_batch
 
 from benchpress_scheduler.demo import data as D
 from benchpress_scheduler.engine import booking as eng
+from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine.validation import utcnow
 
 APP = "benchpress_scheduler"
@@ -680,12 +681,9 @@ def _past_booking(event: str, host: str, n: int, back: int, zone: str, role: str
 			"created_at_utc": made,
 			"location_type": ev.location_type,
 			"hosts": [{"host": host, "role": role}],
-			"history": [
-				{"at_utc": made, "actor": "invitee", "action": "created", "to_start_utc": start},
-				{"at_utc": start + timedelta(hours=1), "actor": "system", "action": "completed"},
-			],
 		}
 	).insert(ignore_permissions=True)
+	history.add_entry(doc.name, "completed", at=start + timedelta(hours=1), changed=[("status", "Confirmed", "Completed")], from_start=start)
 	return doc.name
 
 
@@ -713,7 +711,8 @@ def _make_history(hosts: dict, events: dict, today) -> int:
 		start = row["start"]
 		end = start + timedelta(minutes=int(ev.duration_minutes))
 		made = start - timedelta(days=row["lead_days"])
-		hist = [{"at_utc": made, "actor": "invitee", "action": "created", "to_start_utc": start}]
+		host_user = D.USERS[row["hosts"][0][0]][0]
+		entries = []
 		doc = {
 			"doctype": "Scheduler Booking",
 			"is_demo": 1,
@@ -734,15 +733,17 @@ def _make_history(hosts: dict, events: dict, today) -> int:
 		if row["status"] == "Cancelled":
 			gone = made + timedelta(days=min(row["lead_days"], 2), hours=3)
 			doc["cancel_reason"] = row["reason"]
-			hist.append({"at_utc": gone, "actor": row["cancelled_by"], "action": "cancelled", "from_start_utc": start, "note": row["reason"]})
+			user = "Guest" if row["cancelled_by"] == "invitee" else host_user
+			entries.append(("cancelled", user, gone, [("status", "Confirmed", "Cancelled")], row["reason"]))
 		else:
-			hist.append({"at_utc": end + timedelta(hours=1), "actor": "system", "action": "completed"})
+			entries.append(("completed", "Administrator", end + timedelta(hours=1), [("status", "Confirmed", "Completed")], ""))
 			if row["no_show"]:
 				marked = end + timedelta(minutes=30)
-				doc.update(no_show=1, no_show_marked_by=D.USERS[row["hosts"][0][0]][0], no_show_at_utc=marked)
-				hist.append({"at_utc": marked, "actor": D.USERS[row["hosts"][0][0]][0], "action": "no_show_marked"})
-		doc["history"] = hist
-		frappe.get_doc(doc).insert(ignore_permissions=True)
+				doc.update(no_show=1, no_show_marked_by=host_user, no_show_at_utc=marked)
+				entries.append(("no_show_marked", host_user, marked, [("no_show", "0", "1")], ""))
+		name = frappe.get_doc(doc).insert(ignore_permissions=True).name
+		for action, user, at, changed, note in entries:
+			history.add_entry(name, action, user=user, at=at, changed=changed, from_start=start, note=note)
 		n += 1
 	return n
 
@@ -768,8 +769,8 @@ def _make_bookings(hosts: dict, events: dict) -> dict:
 	made.append(_engine_booking(events["consult"], D.local_to_utc(after, "15:00", "Europe/London"), 8).booking.name)
 	for name in made:
 		frappe.db.set_value("Scheduler Booking", name, "is_demo", 1, update_modified=False)
-	history = _make_history(hosts, events, today)
-	return {"demo_day": str(day), "pending_day": str(after), "booked": len(made), "history": history}
+	past = _make_history(hosts, events, today)
+	return {"demo_day": str(day), "pending_day": str(after), "booked": len(made), "history": past}
 
 
 def _load(with_branding: bool) -> dict:

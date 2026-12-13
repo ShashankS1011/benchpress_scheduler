@@ -774,7 +774,7 @@ def _backlog(kind: str, n: int) -> list[str]:
 	now = utcnow()
 	hosts = frappe.get_all("Scheduler Host", filters={"slug": ("like", f"{PREFIX}-h%")}, pluck="name")
 	evs = {h: e for h, e in frappe.db.sql("select host, name from `tabScheduler Event Type` where kind = 'One-on-one' and owner_kind = 'Host'")}
-	b, hr, y = [], [], []
+	b, hr = [], []
 	names = []
 	for i in range(n):
 		h = rnd.choice(hosts)
@@ -793,11 +793,9 @@ def _backlog(kind: str, n: int) -> list[str]:
 			 None, None, None, expires, 0, 0, "Jitsi", "", "https://meet.jit.si/lt-backlog", "Ready", None)
 		)  # fmt: skip
 		hr.append((f"{uid[3:19]}h0", created, created, "Administrator", "Guest", 0, 1, uid, gen.BOOKING, "hosts", h, "Organizer", f"{h}|{stamp}", start, "", ""))
-		y.append((f"{uid[3:19]}y0", created, created, "Administrator", "Guest", 0, 1, uid, gen.BOOKING, "history", created, "invitee", "created", None, start, ""))
 		names.append(uid)
 	frappe.db.bulk_insert(gen.BOOKING, gen.BOOKING_FIELDS, b, chunk_size=2500)
 	frappe.db.bulk_insert(gen.BH, gen.BH_FIELDS, hr, chunk_size=5000)
-	frappe.db.bulk_insert(gen.HIST, gen.HIST_FIELDS, y, chunk_size=5000)
 	frappe.db.commit()  # nosemgrep
 	return names
 

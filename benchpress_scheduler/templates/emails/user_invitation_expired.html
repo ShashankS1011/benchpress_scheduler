@@ -1,0 +1,9 @@
+{#- Replaces Frappe's "invitation expired" email (invites.py). Frappe gives title. No button: an admin sends a new
+    invitation. -#}
+{%- import "benchpress_scheduler/templates/emails/bp_scheduler/account_part.html" as a -%}
+{%- set org = bp_account_mail().brand.name -%}
+{{ a.part(
+  "Your invitation has expired",
+  ["Your invitation to " ~ org ~ "'s booking workspace no longer works. Ask the person who invited you to send a new one."],
+  "", "",
+  "If you did not expect this email, you can ignore it.") }}

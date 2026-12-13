@@ -33,15 +33,16 @@ const NAMES = [
   { name: 'H1', display_name: 'Demo Host One' },
   { name: 'H2', display_name: 'Demo Host Two' },
 ]
-const ACTIVE = { is_active: 1 }
+// the add-member picker finds active hosts as the admin types, never the members already listed
+const isPicker = (params: any) => Array.isArray(params?.filters) && params.filters.some((f: unknown[]) => f[0] === 'is_active')
 
 function routeGet(url: string, params: any) {
   if (url === 'frappe.client.get') return Promise.resolve(team)
-  if (url === 'frappe.client.get_list' && params?.filters?.is_active) return Promise.resolve([{ name: 'H9', display_name: 'Demo Admin' }])
+  if (url === 'frappe.client.get_list' && isPicker(params)) return Promise.resolve([{ name: 'H9', display_name: 'Demo Admin' }])
   if (url === 'frappe.client.get_list') return Promise.resolve(NAMES)
   return Promise.resolve({ rule_text: '', rows: [] })
 }
-const pickerCalls = () => get.mock.calls.filter(([url, params]) => url === 'frappe.client.get_list' && params?.filters?.is_active)
+const pickerCalls = () => get.mock.calls.filter(([url, params]) => url === 'frappe.client.get_list' && isPicker(params))
 
 async function openEditor() {
   const w = mount(TeamDetail, { attachTo: document.body, global: { stubs: { RouterLink: true, TeamCounts: true } } })
@@ -105,7 +106,11 @@ describe('Team detail editor', () => {
     expect(q('[data-testid=team-members-readonly]')).toBeNull()
     expect([...document.body.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Remove')).toBe(true)
     expect(pickerCalls()).toHaveLength(1)
-    expect(pickerCalls()[0][1]).toMatchObject({ doctype: 'Scheduler Host', filters: ACTIVE })
+    expect(pickerCalls()[0][1]).toMatchObject({
+      doctype: 'Scheduler Host',
+      filters: [['is_active', '=', 1], ['name', 'not in', ['H1', 'H2']]],
+      limit_page_length: 20,
+    })
     ;(q('[data-testid=team-save]') as HTMLButtonElement).click()
     await flushPromises()
     expect(post.mock.calls[0][1].fieldname.members).toEqual([

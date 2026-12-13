@@ -8,8 +8,8 @@
 // screen: the router sends them to /forbidden (router meta.admin). The six states go through UiDataState: loading
 // (nothing for a second, then four row outlines), empty, error with Try again, forbidden (403), offline (never loaded
 // while offline), ready.
-// Photos: each host's photo from their Scheduler Host record, the same picture the header shows, so a person has one
-// face on both (48-ceo-review M15); without one, or if that read fails, the avatar shows the initials.
+// Photos: each host's photo comes with admin.list_hosts, the same picture the header shows, so a person has one face on
+// both (48-ceo-review M15); without one the avatar shows the initials.
 // Invite state: admin.list_invite_states answers one row per host with the same `name` as admin.list_hosts
 // (signed_in, invited_at, can_resend, invitation); the page joins them on `name`. If that call fails, the list still
 // shows.
@@ -52,6 +52,7 @@ interface HostRow {
   display_name: string
   slug: string
   timezone: string
+  photo?: string
   is_active: number | boolean
   user_enabled?: number | boolean
   upcoming?: number
@@ -82,7 +83,6 @@ interface InviteAnswer {
 
 const APP_NAME = 'benchpress_scheduler'
 const HOST_ROLE = 'Scheduler Host'
-const hostRecords = createResource<{ name: string; photo?: string }[]>({ url: 'frappe.client.get_list', method: 'GET' })
 const pendingInvitations = createResource<PendingInvitation[]>({ url: 'frappe.core.api.user_invitation.get_pending_invitations', method: 'GET' })
 const inviteByEmail = createResource<InviteAnswer>({ url: 'frappe.core.api.user_invitation.invite_by_email' })
 const resendInvitation = createResource({ url: 'frappe.core.api.user_invitation.resend_invitation' })
@@ -92,7 +92,6 @@ const changeHost = createResource<{ is_active?: number }>({ url: 'frappe.client.
 const rows = ref<HostRow[]>([])
 const invites = ref<Record<string, InviteState>>({})
 const pending = ref<PendingInvitation[]>([])
-const photos = ref<Record<string, string>>({})
 const loaded = ref(false)
 const loading = ref(true)
 const error = ref<unknown>(null)
@@ -127,20 +126,6 @@ async function fetchPending(): Promise<PendingInvitation[]> {
   }
 }
 
-async function loadPhotos() {
-  try {
-    const r = await hostRecords.submit({
-      doctype: 'Scheduler Host',
-      fields: ['name', 'photo'],
-      filters: [['photo', 'is', 'set']],
-      limit_page_length: 0,
-    })
-    photos.value = Object.fromEntries((Array.isArray(r) ? r : []).filter((h) => h && h.name && h.photo).map((h) => [h.name, String(h.photo)]))
-  } catch {
-    // The initials show instead.
-  }
-}
-
 let seq = 0
 async function load() {
   const my = ++seq
@@ -148,7 +133,7 @@ async function load() {
   error.value = null
   if (!loaded.value) startSlowTimer()
   try {
-    const [r, waiting] = await Promise.all([api.get<HostRow[]>('admin.list_hosts', {}), fetchPending(), loadInvites(), loadPhotos()])
+    const [r, waiting] = await Promise.all([api.get<HostRow[]>('admin.list_hosts', {}), fetchPending(), loadInvites()])
     if (my === seq) {
       rows.value = Array.isArray(r) ? r : []
       pending.value = waiting
@@ -496,7 +481,7 @@ async function setActive(h: HostRow, active: boolean) {
                  the zone sits on its own line. Owner screenshot, 12 Dec 2026: the switches were pushed out of the
                  Settings dialog. -->
             <div class="flex min-w-0 max-w-[15rem] items-center gap-3 lg:max-w-[18rem]">
-              <UiAvatar :src="photos[h.name]" :name="h.display_name" decorative />
+              <UiAvatar :src="h.photo" :name="h.display_name" decorative />
               <div class="min-w-0">
                 <div class="truncate font-medium text-ink">{{ h.display_name }}</div>
                 <div class="text-sm text-ink-2 [overflow-wrap:anywhere] sm:truncate" :title="h.user">{{ h.user }}</div>
