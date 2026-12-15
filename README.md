@@ -10,6 +10,7 @@
 <p>
   <a href="https://github.com/Venkateshvenki404224/benchpress_scheduler/wiki"><strong>User guide</strong></a> ·
   <a href="https://github.com/Venkateshvenki404224/benchpress_scheduler/wiki/Getting-started"><strong>Getting started</strong></a> ·
+  <a href="#watch-how-it-works"><strong>Watch how</strong></a> ·
   <a href="#installation">Installation</a> ·
   <a href="#features">Features</a> ·
   <a href="#documentation">Documentation</a>
@@ -32,6 +33,59 @@
 Benchpress Scheduler is a booking product built on the [Frappe Framework](https://github.com/frappe/frappe). Hosts and teams publish meeting types, set their hours and share a link. Customers pick a time on a clean, branded page without an account, and get a confirmation with a calendar invite, a video link and links to reschedule or cancel.
 
 Your bookings, your brand and your customer data stay on your own site, next to the rest of your business data. Hosts never see Frappe's Desk: the app lives at `/scheduler` and the booking pages at `/book`.
+
+## Watch how it works
+
+Four short narrated videos cover what most teams use every day. Each one is the real app, with captions, from the first click to the result.
+
+### 1. How it all works · 1:20
+
+From the admin's first step to a customer's booking: invite the team, each host connects their Google Calendar in one click, the manager creates a round robin event type, and a customer books on the team's link without an account. The booking lands with the next free host and shows why: assigned by round robin.
+
+https://github.com/user-attachments/assets/8a3c919f-4a1b-48be-9486-7d819aec78e7
+
+### 2. Create a team · 0:58
+
+A team lets several people share one booking link. Invite the hosts in Settings › People, press **New team**, add the members and turn on **Manager** for the person who runs the team's event types.
+
+https://github.com/user-attachments/assets/e789725f-2ae3-4904-8240-cbe62fe31af4
+
+### 3. Set up round robin · 1:08
+
+One link for the whole team, and every booking goes to the next free person. Start from the Sales demo template, choose **Round robin**, and every member of the team is already a host. Pick how the host is chosen: **Round robin** takes turns, **Load balancing** picks whoever has the fewest upcoming meetings.
+
+https://github.com/user-attachments/assets/de12fc80-7d80-46af-9d7c-a7c152f1d1aa
+
+### 4. Availability · 1:23
+
+When people can book you. Set your time zone and weekly hours, split a day around lunch, copy hours to other days, close a holiday with a date override, and keep a second schedule (such as weekend support) that an event type can follow. Invitees always see your hours in their own time zone.
+
+https://github.com/user-attachments/assets/f97445cc-1df6-4195-b264-e5ee5aa29c5e
+
+<details>
+<summary><strong>More walkthroughs</strong>: your dashboard, event types step by step, bookings</summary>
+
+### Your dashboard · 1:06
+
+Meetings held, Next bookings, the Get ready checklist, Your links, and the guided tour.
+
+https://github.com/user-attachments/assets/f32e2e0e-9a74-4bdb-8e63-29b6df3a98f4
+
+### Event types, step by step · 2:40
+
+Me or a team; the four kinds (one-on-one, group, round robin, collective); title, link, length and colour; schedules, notice, booking window, buffers and limits; location; questions.
+
+https://github.com/user-attachments/assets/ddc1e7a5-1b74-4eaf-92f7-08e29a7376f2
+
+### Bookings · 1:14
+
+Upcoming, Pending, Past and Cancelled; filters and search; the booking sheet with answers, integrations and history; reschedule, cancel, accept and decline.
+
+https://github.com/user-attachments/assets/8c0b1027-6340-4134-875a-340534b6324c
+
+</details>
+
+Every section of the app has a **Watch how** button that plays its video. All eleven videos, including share and embed, teams, reports and settings, are listed in [How-to videos](docs/VIDEOS.md).
 
 ## Features
 
