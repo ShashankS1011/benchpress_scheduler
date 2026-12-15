@@ -4,6 +4,33 @@ All notable changes to Benchpress Scheduler are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-15
+
+The Administrator can sign in on the sign-in page again, a new host is asked to connect their Google Calendar, team
+event types start with the whole team, and every section has a how-to video. No new patches: migrate as usual, and
+run `bench build --app benchpress_scheduler` after a pull by hand.
+
+### Fixed
+
+- **The Administrator can sign in by name.** The sign-in page accepted only an email address, and Frappe finds the
+  Administrator by name, so the Administrator could not sign in there. The page now lets the name `Administrator`
+  through; every other account still signs in with its email.
+
+### Changed
+
+- **A new team event type starts with the whole team.** Choosing a team as the owner (or picking Round robin or Collective) fills the hosts with every active member of the team, in the team's order: rotating for Round robin, all included for Collective, Round robin as the method. The manager no longer adds again the people the admin put in the team; the Team tab is for exceptions (remove someone, make someone always included, reorder, or switch to Load balancing). Hosts already chosen for that team are kept; existing event types are not changed.
+- **Round robin and Collective pick the team for you.** On a new event type owned by you, choosing Round robin or
+  Collective makes your team the owner (the first one, when you have several), and the card says which ("Uses Team:
+  Sales"). Existing event types keep their owner.
+
+### Added
+
+- **How-to videos and Watch how buttons.** Eleven narrated, captioned walkthroughs of the real app, one for every section (dashboard, event types step by step, round robin, share and embed, bookings, availability, create a team, teams, reports, settings and Install app, and how it all works), with live typing. Every section has a **Watch how** button (a small menu where a section has several videos); the Settings dialog has one under its sections. The video never autoplays, has its captions in the picture (an English captions file comes with it), and ships with the app under `/assets/benchpress_scheduler/videos/`. See [How-to videos](docs/VIDEOS.md).
+- **Install app shows the app's icon** in the user menu, the icon the installed app gets, instead of a generic download icon.
+- **Get ready: Connect your Google Calendar.** Once an admin has saved the Google client, a host's Get ready list shows
+  this step between Set your weekly hours and Create an event type. It is done when the host's Google Calendar
+  connection holds a refresh token.
+
 ## [0.3.0] - 2026-12-13
 
 A new look for every screen and every booking email, the steps an admin does first said plainly in the app and in
@@ -138,7 +165,6 @@ run `bench build --app benchpress_scheduler`.
 
 ### Changed
 
-- **A new team event type starts with the whole team.** Choosing a team as the owner (or picking Round robin or Collective) fills the hosts with every active member of the team, in the team's order: rotating for Round robin, all included for Collective, Round robin as the method. The manager no longer adds again the people the admin put in the team; the Team tab is for exceptions (remove someone, make someone always included, reorder, or switch to Load balancing). Hosts already chosen for that team are kept; existing event types are not changed.
 - **New look.** One calm design for the host app and the booking pages: warm neutrals, one accent colour used only
   where it means something (the main action, the chosen day and time), a self-hosted typeface, tabular figures for
   times and counts, and light and dark modes. Your brand colour still drives the accent; where it would be hard to
@@ -175,8 +201,6 @@ run `bench build --app benchpress_scheduler`.
 
 ### Added
 
-- **How-to videos and Watch how buttons.** Eleven narrated, captioned walkthroughs of the real app, one for every section (dashboard, event types step by step, round robin, share and embed, bookings, availability, create a team, teams, reports, settings and Install app, and how it all works), with live typing. Every section has a **Watch how** button (a small menu where a section has several videos); the Settings dialog has one under its sections. The video never autoplays, has its captions in the picture (an English captions file comes with it), and ships with the app under `/assets/benchpress_scheduler/videos/`. See [How-to videos](docs/VIDEOS.md).
-- **Install app shows the app's icon** in the user menu, the icon the installed app gets, instead of a generic download icon.
 - **Settings › Sign-in and Sign-in for other apps** (Benchpress staff): every way in on one list with the lock-out
   guard, sign-in providers (Google, Office 365, GitHub, Facebook, Salesforce, Keycloak, fairlogin and custom ones) on
   Frappe's Social Login Key, and OAuth clients on Frappe's OAuth Client. The sign-in page lists providers A to Z, in two
@@ -418,6 +442,7 @@ First public release.
 - Integrations: Google Calendar, Meet and Gmail; Zoho CRM, Calendar and Meeting; Jitsi; signed webhooks; an
   activity log.
 
+[0.3.1]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.1.0...v0.2.0

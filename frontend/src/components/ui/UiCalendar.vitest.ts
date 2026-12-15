@@ -12,6 +12,9 @@ afterEach(() => {
 
 describe('UiCalendar', () => {
   it('labels days, disables unavailable ones, honours min/max and emits month change', async () => {
+    // A fixed "today" before the month shown: on a real 15 December 2026 the label gained ", today" and this failed.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-20T12:00:00Z'))
     const w = mount(UiCalendar, {
       attachTo: document.body,
       props: {
