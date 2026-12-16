@@ -50,7 +50,19 @@ def idem():
 	return "t14-" + secrets.token_hex(12)
 
 
-def start_in(days=3, hour=10):
+def next_weekday(days: int) -> int:
+	"""`days` moved forward to a Monday to Friday (the test host's hours are weekdays only)."""
+	while (utcnow() + timedelta(days=days)).weekday() >= 5:
+		days += 1
+	return days
+
+
+def start_in(days=None, hour=10):
+	"""`hour`:00 UTC, `days` from today; with no `days`, the first weekday at least three days out.
+
+	A fixed three days lands on a Saturday or a Sunday when the tests run on a Wednesday or a Thursday,
+	and the test host offers no slot then."""
+	days = next_weekday(3) if days is None else days
 	d = (utcnow() + timedelta(days=days)).replace(hour=hour, minute=0, second=0, microsecond=0)
 	return d.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -602,9 +614,7 @@ class TestGuestApi(GuestCase):
 
 def weekday_start(days: int, hour: int = 10) -> str:
 	"""start_in() moved forward to a Monday to Friday (the test host's hours are weekdays only)."""
-	while (utcnow() + timedelta(days=days)).weekday() >= 5:
-		days += 1
-	return start_in(days=days, hour=hour)
+	return start_in(days=next_weekday(days), hour=hour)
 
 
 class TestSpamChecks(GuestCase):

@@ -7,8 +7,9 @@ app_license = "agpl-3.0"
 app_logo_url = "/assets/benchpress_scheduler/images/benchpress-scheduler.svg"
 
 # Bench enforces this range from pyproject.toml [tool.bench.frappe-dependencies]; tests/test_packaging.py keeps the two
-# equal. 16.28 brings sendmail(redact_message_after_send=...), 16.50 a background job's own language in print_language.
-required_frappe_version = ">=16.50.0,<17.0.0"
+# equal. 16.28 brings sendmail(redact_message_after_send=...), 16.50 a background job's own language in print_language,
+# 16.53 rate_limit(endpoint=...) and 16.54 rate_limit(user_based=...). An older Frappe fails on import, not at install.
+required_frappe_version = ">=16.54.0,<17.0.0"
 
 # The v16 apps screen (/apps) and the apps list in the Scheduler user menu (frappe.apps.get_apps).
 add_to_apps_screen = [
