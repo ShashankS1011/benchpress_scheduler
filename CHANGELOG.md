@@ -26,10 +26,27 @@ Every Frappe 16 runs the app, from 16.0.0 to the latest version-16, and its fron
   before 24.15, and Yarn stopped the build: Frappe Cloud said "incompatible Node version". `jsdom` is now 29 and
   `nopt` 9 (`resolutions`); the tests get `CSS.escape` from `src/test-setup.ts` where jsdom 29 has none.
 
+### Security
+
+These hold on every Frappe 16; on a recent one Frappe already did most of them.
+
+- **No template syntax a guest types is evaluated in booking mail.** Before Frappe 16.50 there is no `wrapper`, and
+  Frappe's `raw_html` (until 16.66) renders the finished mail as a Jinja template again. `compat.whole_html` sends the
+  mail with every `{` written so that render gives it back unchanged; from 16.50 the pass-through wrapper is used, as
+  before.
+- **Frappe's error hooks never see a raw exception.** `log_error_redacted` logs while a stand-in carrying only the
+  redacted title is handled: Frappe hands the handled exception to Sentry (telemetry), and Frappe 16.0 printed its
+  traceback, manage link included, to `frappe.log` when that failed outside a request or job.
+- **Only System Users send Frappe's email from Settings › Email.** `communication.email.make` let any signed-in user,
+  hosts and Scheduler Admins included, mail from the site's account before Frappe 16.60.1; `compat.make` checks.
+- **The bookings CSV escapes a cell that starts with `=`, `+`, `-` or `@`**, as Frappe's CSV writer does from 16.32.
+- **The last way in cannot be deleted** on Frappe before 16.10.2 either, where `delete_doc` dropped the provider's
+  secret before `on_trash` and the guard no longer counted it.
+
 ### Changed
 
-- Booking and connection mail is queued with `raw_html` instead of a pass-through `wrapper` (Frappe 16.50):
-  the same HTML, on every Frappe 16. `templates/emails/bp_scheduler/wrapper.html` and `mail.WRAPPER` are gone.
+- A failure after a good Google token answer (saving the new token) is a retry on every Frappe 16; an older Frappe
+  let it through as an error.
 - Before Frappe 16.50, Frappe's own account emails keep Frappe's standard frame around the Scheduler content:
   `templates/emails/auth_email.html` is used by Frappe from 16.50.
 - CI runs the server tests on Frappe 16.0.0 with Node 24.0.0 and on the latest version-16.

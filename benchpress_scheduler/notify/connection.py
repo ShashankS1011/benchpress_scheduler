@@ -16,6 +16,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import get_url
 
+from benchpress_scheduler.compat import whole_html
 from benchpress_scheduler.engine.validation import utcnow
 from benchpress_scheduler.integrations.base import ProviderError, log_error_redacted
 from benchpress_scheduler.notify.tokens import mail_tokens
@@ -121,7 +122,7 @@ def send_reconnect_mail(connection_name: str, provider: str, host_name: str, add
 		reference_doctype=CONNECTION,
 		reference_name=connection_name,
 		add_unsubscribe_link=0,
-		raw_html=True,
+		**whole_html(mail.WRAPPER, lambda: mail.render(KIND, ctx)),
 		add_css=False,
 		now=True,  # sent right after the caller's commit, not at Frappe's next queue flush
 	)

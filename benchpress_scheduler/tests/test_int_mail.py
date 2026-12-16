@@ -769,6 +769,36 @@ class TestStoredCopyQuotedPrintable(IntegrationTestCase):
 		self.assertEqual(redact.redact_message(clean), clean)
 
 
+class TestJinjaLiteral(IntegrationTestCase):
+	"""Before Frappe 16.50 booking mail goes with raw_html, which Frappe (until 16.66) renders as a Jinja template once
+	more: compat.jinja_literal must make any finished mail, guest text in it included, render back unchanged."""
+
+	HOSTILE = (
+		"{{ 7*7 }}",
+		"{{7*7}}{%- if 1 %}x{% endif %}{# c #}",
+		"{% raw %}{{ 1 }}{% endraw %}",
+		"{{ frappe.db.get_value('User', 'Administrator', 'email') }}",
+		"a.__class__ {{''.__class__}}",
+		"<style>p{color:red}</style><p>{</p>{{",
+		"}} %} #} {",
+	)
+
+	def test_frappe_render_template_gives_the_text_back(self):
+		from benchpress_scheduler.compat import jinja_literal
+
+		for text in self.HOSTILE:
+			self.assertEqual(frappe.render_template(jinja_literal(text), {}), text, text)
+
+	def test_a_guest_name_with_template_syntax_reaches_the_queue_as_text(self):
+		from benchpress_scheduler.compat import formatted_whole_html
+
+		html = "<!DOCTYPE html><html><body><p>Booked by {{ 7*7 }} {% if 1 %}yes{% endif %}</p></body></html>"
+		out = formatted_whole_html("s", html, mail.WRAPPER, add_css=False)
+		self.assertIn("{{ 7*7 }}", out)
+		self.assertNotIn("49", out)
+		self.assertIn("{% if 1 %}yes{% endif %}", out)
+
+
 class TestMailLanguage(MailCase):
 	"""Findings 2.1: booking mail is written in the site language, not in the language of the user who queued the
 	background job (which a job picks up on its first translation)."""

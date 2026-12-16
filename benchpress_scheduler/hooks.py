@@ -138,6 +138,8 @@ override_whitelisted_methods = {
 	# Settings > System adds and removes Scheduler Admins with these; Frappe has them from 16.61 (compat.py)
 	"frappe.core.doctype.user.user.bulk_add_roles": "benchpress_scheduler.compat.bulk_add_roles",
 	"frappe.core.doctype.user.user.bulk_remove_roles": "benchpress_scheduler.compat.bulk_remove_roles",
+	# Settings > Email sends its test email with this; System Users only on every 16 (Frappe does so from 16.60.1)
+	"frappe.core.doctype.communication.email.make": "benchpress_scheduler.compat.make",
 }
 # The invitation email shows this address instead of Frappe's method path
 website_redirects = [

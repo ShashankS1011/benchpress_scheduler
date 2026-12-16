@@ -3,7 +3,8 @@
 ``run_job(job)`` is the handler of every ``kind == "mail"`` Scheduler Job. One job is one message to one
 person: the invitee, or one host. It renders ``templates/emails/bp_scheduler_<kind>.html`` in the recipient's time
 zone and the site language, attaches the invitation ``.ics`` for the invitee (confirmation, rescheduled, cancelled),
-and hands it to ``frappe.sendmail`` (``add_unsubscribe_link=0`` and ``raw_html``, so Frappe adds no header or footer).
+and hands it to ``frappe.sendmail`` (``add_unsubscribe_link=0``, a pass-through wrapper, so Frappe adds no footer;
+``compat.whole_html`` before Frappe 16.50).
 Frappe renders ``template`` with ``args``: the ``.html`` as the HTML part and the written ``.txt`` twin as the text part
 (plan 40 §3.5, D-28). The Email Queue
 row is written in the job's transaction and sent by ``_send_after_commit`` as soon as the job commits, not at
@@ -30,7 +31,7 @@ from email.utils import formataddr
 import frappe
 from frappe.utils import format_date, get_url
 
-from benchpress_scheduler.compat import MAIL_REDACTION, print_language
+from benchpress_scheduler.compat import MAIL_REDACTION, print_language, whole_html
 from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.validation import plural, utcnow
@@ -46,6 +47,7 @@ from benchpress_scheduler.notify.tokens import mail_tokens
 TEMPLATE_PREFIX = "bp_scheduler_"
 TEMPLATE_DIR = "benchpress_scheduler/templates/emails"
 LAYOUT_DIR = TEMPLATE_DIR + "/bp_scheduler"
+WRAPPER = LAYOUT_DIR + "/wrapper.html"
 KIND_BY_ACTION = {
 	"created": "confirmation",
 	"pending": "request_received",
@@ -645,7 +647,7 @@ def send_booking_mail(job):
 		reference_doctype=BOOKING,
 		reference_name=booking.name,
 		add_unsubscribe_link=0,
-		raw_html=True,  # the mail is a whole HTML document: no Frappe header or footer
+		**whole_html(WRAPPER, lambda: render(kind, ctx)),  # the mail is a whole HTML document: no Frappe footer
 		add_css=False,
 		delayed=True,
 		**redact_after_send("manage_token_url" in ctx),

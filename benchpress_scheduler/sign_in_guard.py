@@ -83,7 +83,11 @@ def check_provider_save(doc, method=None):
 
 
 def check_provider_delete(doc, method=None):
-	"""Social Login Key on_trash: deleting the last complete provider."""
+	"""Social Login Key on_trash: deleting the last complete provider. Before Frappe 16.10.2 delete_doc drops the stored
+	secret before on_trash, so the key no longer counts in complete_providers(); the loaded document still shows a
+	stored secret (masked), and counts it here."""
+	if _provider_is_way(doc) and not _site_ways(exclude_provider=doc.name):
+		_refuse(doc.provider_name or doc.name)
 	_check_provider_leaving(doc)
 
 

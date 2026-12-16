@@ -171,7 +171,19 @@ def log_error_redacted(title: str, exc: BaseException | None = None) -> None:
 		tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
 	else:
 		tb = traceback.format_exc()
-	frappe.log_error(title=redact_text(str(title))[:140], message=redact_text(tb))
+	title, message = redact_text(str(title))[:140], redact_text(tb)
+	# Frappe's log_error hands the exception being handled (sys.exc_info) to its Sentry hook when telemetry is on, and
+	# Frappe 16.0 writes its whole traceback to frappe.log when that hook fails outside a request or job: the raw
+	# exception may hold a token. Logged while a stand-in that carries only the redacted title is handled instead
+	# (`from None`: neither Sentry nor a printed traceback follows it back to the raw one).
+	try:
+		raise RedactedError(title) from None
+	except RedactedError:
+		frappe.log_error(title=title, message=message)
+
+
+class RedactedError(Exception):
+	"""Stands in for an exception while log_error_redacted writes its redacted copy."""
 
 
 # --------------------------------------------------------------------------- HTTP client

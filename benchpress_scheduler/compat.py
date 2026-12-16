@@ -4,9 +4,12 @@ release that brought it; nothing outside this module asks which Frappe it runs o
 
 - 16.28: `sendmail(redact_message_after_send=...)` and `EmailQueue.redact_message` (notify/redact.py),
   `user_invitation.resend_invitation`.
-- 16.50: `print_language` settles a background job's own language before it switches.
+- 16.50: `print_language` settles a background job's own language before it switches; `sendmail` and
+  `get_formatted_html` take `wrapper` (`whole_html`).
+- 16.32: CSV cells that start a formula are escaped (`csvutils.escape_formula_injection`).
 - 16.53: `frappe.utils.get_request_host`. 16.53 and 16.54: `rate_limit(endpoint=..., user_based=...)`.
 - 16.55: `frappe.db.execution_timeout`.
+- 16.60.1: `communication.email.make` (Settings > Email's test email) for System Users only.
 - 16.61: `bulk_add_roles` and `bulk_remove_roles` on User (Settings > System).
 
 - 16.11: `user_invitation.invite_by_email(**extra_invite_params)`.
@@ -23,6 +26,7 @@ from functools import wraps
 import frappe
 from frappe import _
 from frappe.email.doctype.email_queue import email_queue as _email_queue
+from frappe.email.email_body import get_formatted_html as _get_formatted_html
 from frappe.rate_limiter import rate_limit as _frappe_rate_limit
 from frappe.translate import print_language as _frappe_print_language
 
@@ -32,7 +36,9 @@ def frappe_invite_by_email(emails: str, roles: list[str], redirect_to_path: str,
 	made without them, then given the ones the app's `user_invitation` hook allows (read on accepting, not in the mail)."""
 	from frappe.core.api import user_invitation
 
-	if inspect.getfullargspec(user_invitation.invite_by_email).varkw:
+	# signature() looks through frappe.whitelist's (*args, **kwargs) type-check wrapper to Frappe's own parameters
+	params = inspect.signature(user_invitation.invite_by_email).parameters.values()
+	if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params):
 		return user_invitation.invite_by_email(emails, roles, redirect_to_path, app_name, **kwargs)
 	out = user_invitation.invite_by_email(emails, roles, redirect_to_path, app_name)
 	hook = frappe.get_hooks("user_invitation", app_name=app_name)
@@ -74,7 +80,46 @@ def frappe_resend_invitation(name: str, app_name: str) -> None:
 	invitation._after_insert()
 
 
+# 16.32 ------------------------------------------------------------------------------------------------------------
+FORMULA_TRIGGER_CHARS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def escape_formula(value):
+	"""A leading ' on a cell a spreadsheet would read as a formula (Frappe's escape_formula_injection, 16.32). Frappe's
+	CSV writer escapes from 16.32 too; an escaped cell starts with ', so it is not escaped twice."""
+	if isinstance(value, str) and value.startswith(FORMULA_TRIGGER_CHARS):
+		return "'" + value
+	return value
+
+
 # 16.50 ------------------------------------------------------------------------------------------------------------
+MAIL_WRAPPER = "wrapper" in inspect.signature(_get_formatted_html).parameters
+
+
+def jinja_literal(text: str) -> str:
+	"""`text` as a Jinja template that renders to `text` itself: every "{" is written {{ "{" }}, so nothing in it opens
+	an expression, a statement or a comment, and ".__" (which Frappe's render_template refuses) is split the same way."""
+	return text.replace("{", '{{ "{" }}').replace(".__", '.{{ "__" }}')
+
+
+def whole_html(wrapper: str, render: Callable[[], str]) -> dict:
+	"""`frappe.sendmail` arguments that send a mail that is already a whole HTML document as it is, with no Frappe
+	header or footer. 16.50+: `wrapper`, the app's pass-through template, whose {{ content }} inserts the mail as a
+	value. Before there is no wrapper, and `raw_html` (until 16.66) renders the finished mail as a Jinja template once
+	more, which would evaluate template syntax a guest typed into their name or answers: the mail goes as `content`
+	written by `jinja_literal`, so that render gives it back unchanged. `render` makes the HTML part."""
+	if MAIL_WRAPPER:
+		return {"wrapper": wrapper}
+	return {"raw_html": True, "content": jinja_literal(render())}
+
+
+def formatted_whole_html(subject: str, html: str, wrapper: str, **kwargs) -> str:
+	"""`get_formatted_html` of a whole HTML document, as the Email Queue builds it (see `whole_html`)."""
+	if MAIL_WRAPPER:
+		return _get_formatted_html(subject, html, wrapper=wrapper, **kwargs)
+	return _get_formatted_html(subject, jinja_literal(html), raw_html=True, **kwargs)
+
+
 @contextmanager
 def print_language(language: str):
 	"""Frappe's `print_language`. Before 16.50 it did not settle a background job's lazily resolved language first,
@@ -179,6 +224,18 @@ def execution_timeout(seconds: float):
 	if hasattr(frappe.db, "execution_timeout"):
 		return frappe.db.execution_timeout(seconds)
 	return nullcontext()
+
+
+# 16.60.1 ----------------------------------------------------------------------------------------------------------
+# hooks.py routes Frappe's path here. Before 16.60.1 any signed-in user, a host or a Scheduler Admin (Website Users)
+# included, could send mail from the site's outgoing account through it; Frappe now refuses all but System Users.
+@frappe.whitelist()
+def make(**kwargs):
+	from frappe.core.doctype.communication import email
+
+	if not frappe.permissions.is_system_user():
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+	return email.make(**kwargs)
 
 
 # 16.61 ------------------------------------------------------------------------------------------------------------

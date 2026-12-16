@@ -51,7 +51,7 @@ class TestSec06Markup(IntegrationTestCase):
 			"booking_url",  # inside {% block button_url %}: base.html prints it as {{ button_url|e }}
 			"booking.join_url",
 			"book_again_url",
-			"content",  # auth_email.html: the account email part Frappe rendered
+			"content",  # wrapper.html: the body rendered (and escaped) by the templates above
 			"caller()",  # base.html macro body, escaped by its caller
 			"links_html",  # base.html: the links block, built by the template from escaped values
 			"'0' if last else '14px'",  # a literal

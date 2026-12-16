@@ -23,6 +23,7 @@ from benchpress_scheduler.api import booking_reads as reads
 from benchpress_scheduler.api import report_cache
 from benchpress_scheduler.api._common import invalid, is_admin, require_role
 from benchpress_scheduler.api.host import _host_display_names, _load_booking, _managed_teams, _my_host, _viewer_zone
+from benchpress_scheduler.compat import escape_formula
 from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.validation import utcnow
@@ -455,6 +456,8 @@ def export_csv(period: str = "this_month", date_from: str = "", date_to: str = "
 	frappe.response["type"] = "download"
 	frappe.response["filename"] = f"bookings-{window['first'].isoformat()}-to-{window['last'].isoformat()}.csv"
 	# Frappe's build_csv_response writes no byte order mark, and without one Excel reads UTF-8 names as mojibake
+	# a cell that starts with = + - @ is escaped: Frappe's CSV writer does it from 16.32 (compat.escape_formula)
+	lines = [[escape_formula(cell) for cell in line] for line in lines]
 	frappe.response["filecontent"] = ("\ufeff" + to_csv(lines)).encode("utf-8")
 	frappe.response["content_type"] = "text/csv; charset=utf-8"
 

@@ -186,7 +186,8 @@ class TestFrappeNativeSettings(IntegrationTestCase):
 
 	# -- the test email ---------------------------------------------------------------------------------------
 	def test_the_test_email_is_frappes_own_make_for_staff_only(self):
-		from frappe.core.doctype.communication.email import make
+		# what a request reaches: Frappe's make through hooks.py (compat.make, System Users only on every 16)
+		make = frappe.get_attr(frappe.override_whitelisted_method("frappe.core.doctype.communication.email.make"))
 
 		self._account(default_outgoing=1)
 		frappe.set_user(STAFF)
