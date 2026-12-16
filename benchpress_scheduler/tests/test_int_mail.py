@@ -9,6 +9,7 @@ import email
 import json
 import re
 import time
+import unittest
 from datetime import timedelta
 from email.header import decode_header, make_header
 from unittest import mock
@@ -17,6 +18,7 @@ import frappe
 import vobject
 from frappe.tests import IntegrationTestCase
 
+from benchpress_scheduler.compat import MAIL_REDACTION
 from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine.validation import utcnow
 from benchpress_scheduler.jobs import outbox, runner
@@ -586,6 +588,7 @@ class TestRecipientLimit(MailCase):
 		self.assertEqual(mail.recipient_mails_today("t19.other@example.com"), 0)
 
 
+@unittest.skipUnless(MAIL_REDACTION, "Frappe 16.28+ redacts on send; TestStoredCopyBefore1628 covers older")
 class TestStoredCopy(MailCase):
 	"""SEC-05: the copy of a booking mail kept in Email Queue holds no working manage token once it is sent, or once
 	it failed for good more than three days ago."""
@@ -658,6 +661,112 @@ class TestStoredCopy(MailCase):
 		self.assertFalse(frappe.db.exists("Email Queue", row))
 		# the app's own Retry still writes a fresh mail with the link: the mail job keeps its hand-off token
 		self.assertTrue(frappe.db.count("__Auth", {"doctype": "Scheduler Job", "name": ("in", jobs), "fieldname": "handoff"}))
+
+
+@unittest.skipIf(MAIL_REDACTION, "Before Frappe 16.28 the app sweeps the stored copy itself")
+class TestStoredCopyBefore1628(MailCase):
+	"""SEC-05: the copy of a sent booking mail kept in Email Queue holds no working manage token."""
+
+	def setUp(self):
+		super().setUp()
+		from benchpress_scheduler.notify import redact
+
+		frappe.cache.delete_value(redact.WATERMARK_KEY)
+		self.addCleanup(frappe.cache.delete_value, redact.WATERMARK_KEY)
+
+	def tokens_in(self, row_name):
+		"""sha256 of every manage token found in the decoded text parts of the stored mail."""
+		import hashlib
+
+		from benchpress_scheduler.notify import redact
+
+		raw = frappe.db.get_value("Email Queue", row_name, "message")
+		found = []
+		for part in email.message_from_string(raw).walk():
+			if part.get_content_maintype() == "text" and not part.is_multipart():
+				body = part.get_payload(decode=True).decode("utf-8")
+				found += [hashlib.sha256(m.split("#", 1)[1].encode()).hexdigest() for m in redact.MANAGE_LINK_RE.findall(body)]
+		return found
+
+	def invitee_row(self, doc, address):
+		for r in self.queued(doc):
+			if address in r.to:
+				return r.q.name
+		raise AssertionError("no invitee mail")
+
+	def test_sent_booking_mail_keeps_no_token_that_matches_the_stored_hash(self):
+		import secrets
+
+		from benchpress_scheduler.engine import tasks, tokens
+		from benchpress_scheduler.notify import redact
+
+		self.default_account()
+		token = secrets.token_urlsafe(32)
+		address = "t19.stored@example.com"
+		doc = self.booking(invitee_email=address)
+		frappe.db.set_value("Scheduler Booking", doc.name, "manage_token_hash", tokens.hash_token(token))
+		frappe.db.commit()  # nosemgrep
+		self.send(doc, "created", token)
+		row = self.invitee_row(doc, address)
+		stored = frappe.db.get_value("Scheduler Booking", doc.name, "manage_token_hash")
+		# before: the queued copy holds the live token (the hash test of the audit)
+		self.assertIn(stored, self.tokens_in(row))
+		# not sent yet: left alone, the mail still has to go out with a working link
+		self.assertEqual(redact.redact_sent_booking_mail(), 0)
+		self.assertIn(stored, self.tokens_in(row))
+		before = frappe.db.get_value("Email Queue", row, "message")
+		frappe.db.set_value("Email Queue", row, "status", "Sent")
+		frappe.db.commit()  # nosemgrep
+		out = tasks.every_five_minutes()
+		self.assertGreaterEqual(out["redacted"], 1)
+		self.assertEqual(self.tokens_in(row), [])
+		after = frappe.db.get_value("Email Queue", row, "message")
+		self.assertNotIn(token, after)
+		self.assertFalse(redact.has_manage_link(after))
+		# the rest of the mail is unchanged: subject, the link without its token, the invite
+		old, new = email.message_from_string(before), email.message_from_string(after)
+		self.assertEqual(decoded(old, "Subject"), decoded(new, "Subject"))
+		self.assertIn("/book/r\"", self.part(new, "text/html"))
+		self.assertEqual(self.part(old, "text/calendar"), self.part(new, "text/calendar"))
+		self.assertEqual(self.part(old, "text/plain").replace("/book/r#" + token, "/book/r"), self.part(new, "text/plain"))
+		# a second run finds nothing more to do
+		self.assertEqual(redact.redact_sent_booking_mail(), 0)
+
+	def test_a_failed_mail_keeps_its_link_for_three_days_then_loses_it(self):
+		import secrets
+
+		from benchpress_scheduler.notify import redact
+
+		self.default_account()
+		token = secrets.token_urlsafe(32)
+		address = "t19.failed@example.com"
+		doc = self.booking(invitee_email=address)
+		self.send(doc, "created", token)
+		row = self.invitee_row(doc, address)
+		frappe.db.set_value("Email Queue", row, "status", "Error")
+		frappe.db.commit()  # nosemgrep
+		redact.redact_sent_booking_mail()
+		self.assertTrue(self.tokens_in(row))  # a System Manager can still retry it
+		later = frappe.utils.add_to_date(frappe.utils.now_datetime(), days=4)
+		redact.redact_sent_booking_mail(now=later)
+		self.assertEqual(self.tokens_in(row), [])
+
+
+class TestStoredCopyQuotedPrintable(IntegrationTestCase):
+	def test_a_token_split_by_a_soft_line_break_is_found(self):
+		from email.mime.text import MIMEText
+
+		from benchpress_scheduler.notify import redact
+
+		token = "A" * 43
+		html = '<a href="https://a-rather-long-host-name.example.com/book/r#' + token + '">Reschedule</a> ' * 3
+		raw = MIMEText(html, "html", redact.utf8_charset()).as_string()
+		self.assertNotIn("/book/r#" + token, raw)  # split by quoted-printable soft breaks
+		self.assertTrue(redact.has_manage_link(raw))
+		clean = redact.redact_message(raw)
+		self.assertFalse(redact.has_manage_link(clean))
+		self.assertNotIn(token[:20], clean.replace("=\n", "").replace("=\r\n", ""))
+		self.assertEqual(redact.redact_message(clean), clean)
 
 
 class TestMailLanguage(MailCase):

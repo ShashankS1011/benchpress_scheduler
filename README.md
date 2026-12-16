@@ -214,7 +214,7 @@ All screenshots show invented demo data, in the default dark theme.
 
 ## Installation
 
-Requires a Frappe **v16.54 or later** bench (Python 3.14, MariaDB 11.8). No ERPNext needed. The range is declared in `pyproject.toml` (`[tool.bench.frappe-dependencies]`, which bench checks) and repeated as `required_frappe_version` in `hooks.py`.
+Runs on **any Frappe 16** bench, from 16.0.0 to the latest version-16 (Python 3.14, MariaDB 11.8, Node 24). Where a later Frappe 16 brought a built-in the app uses, `benchpress_scheduler/compat.py` uses it, and gives an older 16 the same behaviour; CI runs the server tests on 16.0.0 and on the latest version-16. One difference shows: before Frappe 16.50, Frappe's own account emails (welcome, password reset, invitation, sign-in link) keep Frappe's standard frame around the Scheduler content. No ERPNext needed. The range is declared in `pyproject.toml` (`[tool.bench.frappe-dependencies]`, which bench checks) and repeated as `required_frappe_version` in `hooks.py`.
 
 ```bash
 bench get-app https://github.com/Venkateshvenki404224/benchpress_scheduler --branch main
@@ -233,11 +233,11 @@ Before going live, set the site's public address (`host_name`), outgoing mail, a
 
 | Benchpress Scheduler | Frappe | Python | MariaDB | Node (build only) |
 | :-- | :-- | :-- | :-- | :-- |
-| `main` | version-16, 16.54 or later | 3.14 | 11.8 | 24 |
-| `0.3.1` | version-16, 16.54 or later | 3.14 | 11.8 | 24 |
-| `0.3.0` | version-16, 16.54 or later | 3.14 | 11.8 | 24 |
-| `0.2.1` | version-16 | 3.14 | 11.8 | 24 |
-| `0.2.0` | version-16 | 3.14 | 11.8 | 24 |
+| `main` | version-16, any (16.0.0 or later) | 3.14 | 11.8 | 24.0 or later |
+| `0.3.1` | version-16, 16.61 or later | 3.14 | 11.8 | 24.15 or later |
+| `0.3.0` | version-16, 16.61 or later | 3.14 | 11.8 | 24.15 or later |
+| `0.2.1` | version-16, 16.53 or later | 3.14 | 11.8 | 24 |
+| `0.2.0` | version-16, 16.53 or later | 3.14 | 11.8 | 24 |
 | `0.1.0` | version-16 | 3.14 | 11.8 | 24 |
 
 ## Set up as an administrator first

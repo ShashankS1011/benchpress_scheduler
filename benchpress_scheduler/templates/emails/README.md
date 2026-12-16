@@ -16,7 +16,6 @@ add a kind, how to run the renderer, the tests.
 | `bp_scheduler/layout.html` | The one layout every HTML mail extends, through its app-prefixed path `benchpress_scheduler/templates/emails/bp_scheduler/layout.html`. Content order (EML-04): heading, people line, time well, button, where and who rows, calendar file line, manage sentence, footer. A part with nothing to say is left out. Light only, table based, 600 px at most. |
 | `bp_scheduler/layout.txt` | The text twin layout: the same order, parts joined by one blank line. |
 | `bp_scheduler/macros.html` | Partials: `styles` (the one style block with the design stamp, the focus rule, the 480 px rules and the forced-dark rules, plus the classic Outlook head), `row` (label above value, hairline above), `link` (underlined, in ink), `button` (the one accent use, with a VML button for classic Outlook), `logo` (width and height attributes; the plate drawn into the image when `brand.logo_plated`, else an HTML plate; the dark logo swap for Outlook.com). |
-| `bp_scheduler/wrapper.html` | Pass-through wrapper for `frappe.sendmail(wrapper=...)`: Frappe adds no header, footer or unsubscribe block. |
 | `bp_scheduler_<kind>.html`, `bp_scheduler_<kind>.txt` | One pair per kind: `confirmation`, `request_received`, `rescheduled`, `cancelled`, `reminder`, `calendar_reconnect`. Both copies (invitee, host) come from the same file through `audience`; `calendar_reconnect` is host only. Each fills the blocks `preheader` (HTML only), `heading`, `people`, `button` (a key: `join`, `booking`, `book_again`, `integrations`; the layout takes the URL from the context), `button_label`, and may replace `body`, `well`, `rows`, `after_button` / `after_action`, `calendar_line`, `manage`. |
 
 ## How the text part is made
@@ -116,7 +115,7 @@ template.
    same words. It is plain text, so it is not escaped.
 4. Send it from Python the way `notify/mail.py` `run_job` does: build the context (every key either template reads),
    render the HTML with `mail.render(kind, ctx)` and call `frappe.sendmail(message=html, content=html,
-   template=mail.template_name(kind), args=ctx, wrapper=mail.WRAPPER, add_css=False, ...)`. `args` must be the same
+   template=mail.template_name(kind), args=ctx, raw_html=True, add_css=False, ...)`. `args` must be the same
    context, or the text part prints `{{ name }}`. A booking mail also needs a subject in `mail.subject_for` and, if
    an action sends it, an entry in `KIND_BY_ACTION` and `SEND_WHEN`.
 5. Add the kind to `KINDS` in `tests/test_mail_layout.py` (and its sample values in `sample()`), to
@@ -128,7 +127,7 @@ template.
 `demo/tools.py` `render_mails` (not whitelisted: the command line only) renders every kind for both audiences, the
 variants a booking can take (a pending move, a video link to follow, declined, expired) and four brands (`default`;
 `logo`, Demo Co with the demo logo; `teal`, `#0F8C80`; `amber`, `#F59E0B`). Each mail goes through the path the
-Email Queue uses: `mail.render`, then Frappe's `get_formatted_html(..., wrapper=mail.WRAPPER, add_css=False)`, so
+Email Queue uses: `mail.render`, then Frappe's `get_formatted_html(..., raw_html=True, add_css=False)`, so
 Premailer runs. It reads only: no database row is written and nothing is sent.
 
 ```

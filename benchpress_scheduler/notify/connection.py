@@ -121,7 +121,7 @@ def send_reconnect_mail(connection_name: str, provider: str, host_name: str, add
 		reference_doctype=CONNECTION,
 		reference_name=connection_name,
 		add_unsubscribe_link=0,
-		wrapper=mail.WRAPPER,
+		raw_html=True,
 		add_css=False,
 		now=True,  # sent right after the caller's commit, not at Frappe's next queue flush
 	)

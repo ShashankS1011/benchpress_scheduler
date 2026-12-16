@@ -27,11 +27,12 @@ import re
 from urllib.parse import urlparse
 
 import frappe
-from frappe.utils import cint, get_request_host
+from frappe.utils import cint
 
 from benchpress_scheduler.api._common import SCHEDULER_ROLES
 from benchpress_scheduler.branding import _url as branding_url
 from benchpress_scheduler.branding import get_public_branding
+from benchpress_scheduler.compat import get_request_host
 from benchpress_scheduler.security.headers import page_nonce
 
 WELCOME = "welcome"

@@ -92,7 +92,7 @@ def find_text(pattern: str = "%@example.com%") -> dict:
 #       [--kwargs "{'base_url': '<the site URL as the browser that opens the files reaches it>'}"]
 #
 # Renders every mail kind for both audiences and four brands through the pipeline the Email Queue uses
-# (notify/mail.render, then frappe's get_formatted_html with wrapper=mail.WRAPPER and add_css=False, so Premailer runs)
+# (notify/mail.render, then frappe's get_formatted_html with raw_html and add_css=False, so Premailer runs)
 # and writes, into app/_mail_render/ (gitignored; only app/ is mounted in the bench container):
 #   <name>.html          the HTML part as it ships
 #   <name>.nostyle.html  the same with every <style> block removed (clients that strip <style>, EML-12)
@@ -206,7 +206,7 @@ def mail_pipeline(kind, ctx):
 
     account = frappe._dict(footer="", email_id="demo.sender@example.com")
     html = get_formatted_html(
-        ctx["subject"], mail.render(kind, ctx), wrapper=mail.WRAPPER, add_css=False, email_account=account
+        ctx["subject"], mail.render(kind, ctx), raw_html=True, add_css=False, email_account=account
     )
     return {"subject": ctx["subject"], "html": html, "nostyle": strip_style(html), "text": mail.render_text(kind, ctx)}
 
@@ -262,7 +262,7 @@ def render_mails(out_dir=None, base_url=None, quiet=False):
     index = {
         "site": frappe.local.site,
         "generated": now(),
-        "pipeline": "notify.mail.render -> frappe.email.email_body.get_formatted_html(wrapper=mail.WRAPPER, add_css=False)",
+        "pipeline": "notify.mail.render -> frappe.email.email_body.get_formatted_html(raw_html=True, add_css=False)",
         "size_limit_bytes": MAIL_SIZE_LIMIT,
         "brands": {k: {kk: vv for kk, vv in v.items() if kk != "logo_size"} for k, v in mail_brands(base_url).items()},
         "count": len(entries),

@@ -42,7 +42,7 @@ def formatted(kind, audience, **over):
 	"""The HTML part as the Email Queue builds it: mail.render, then get_formatted_html with Premailer."""
 	html = mail.render(kind, sample(kind, audience, **over))
 	account = frappe._dict(footer="", email_id="demo.sender@example.com")
-	return get_formatted_html("Demo subject line", html, wrapper=mail.WRAPPER, add_css=False, email_account=account)
+	return get_formatted_html("Demo subject line", html, raw_html=True, add_css=False, email_account=account)
 
 
 def variants():

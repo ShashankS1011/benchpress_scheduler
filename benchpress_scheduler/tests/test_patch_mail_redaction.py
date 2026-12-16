@@ -15,14 +15,15 @@ Fixtures: invented addresses ``*@example.com``, one in-transaction Email Account
 
 import email
 import re
+import unittest
 from datetime import timedelta
 from unittest import mock
 
 import frappe
-from frappe.email.doctype.email_queue.email_queue import REDACTED_MESSAGE
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 
+from benchpress_scheduler.compat import MAIL_REDACTION, REDACTED_MESSAGE
 from benchpress_scheduler.notify import redact
 from benchpress_scheduler.patches import activity_log_in_log_settings, booking_mail_redacted_by_frappe
 
@@ -52,6 +53,7 @@ class RolledBackCase(IntegrationTestCase):
 		frappe.set_user("Administrator")
 
 
+@unittest.skipUnless(MAIL_REDACTION, "the patch and the sweep it pairs with need Frappe 16.28+ redaction")
 class MailPatchCase(RolledBackCase):
 	def setUp(self):
 		super().setUp()

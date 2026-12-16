@@ -18,6 +18,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from jinja2 import DebugUndefined, Environment, FileSystemLoader
 
+from benchpress_scheduler.compat import MAIL_REDACTION
 from benchpress_scheduler.notify import mail, tokens
 from benchpress_scheduler.notify.brand import mail_brand
 from benchpress_scheduler.tests import test_int_google as g
@@ -156,7 +157,6 @@ class TestLayoutFiles(IntegrationTestCase):
 			self.assertIn('{%- extends "' + LAYOUT_PATH + '" -%}', src, kind)
 			self.assertIn('extends "benchpress_scheduler/templates/emails/bp_scheduler/layout.txt"', open(os.path.join(EMAILS, f"bp_scheduler_{kind}.txt")).read())
 		self.assertEqual(mail.template_name("confirmation"), "bp_scheduler_confirmation")
-		self.assertTrue(mail.WRAPPER.startswith("benchpress_scheduler/templates/emails/bp_scheduler/"))
 
 	def test_notify_templates_holds_no_template_and_the_readme_moved(self):
 		old = os.path.join(APP, "notify", "templates")
@@ -190,8 +190,8 @@ class TestLayoutFiles(IntegrationTestCase):
 			if not path.endswith(".html"):
 				continue
 			for e in expr.findall(open(path).read()):
-				if os.path.basename(path) in ("wrapper.html", "auth_email.html") and e == "content":
-					continue  # the finished mail itself; auth_email.html: the account email part Frappe rendered
+				if os.path.basename(path) == "auth_email.html" and e == "content":
+					continue  # the account email part Frappe rendered
 				# escaped first, then only literal replacements (the <wbr> breaks of the fallback address, T-53)
 				escaped_then_literal = re.fullmatch(r"\w+\|e(?:\|replace\('[^']*', '[^']*'\))+", e)
 				# a.part(...): the account email part (bp_scheduler/account_part.html), which escapes every value inside
@@ -388,12 +388,14 @@ class TestBookingMailPipeline(m.MailCase):
 			self.assertEqual(
 				set(kw),
 				{"recipients", "sender", "reply_to", "subject", "template", "args", "attachments", "reference_doctype",
-				 "reference_name", "add_unsubscribe_link", "wrapper", "add_css", "delayed", "redact_message_after_send"},
+				 "reference_name", "add_unsubscribe_link", "raw_html", "add_css", "delayed"}
+				| ({"redact_message_after_send"} if MAIL_REDACTION else set()),  # Frappe 16.28+; else notify/redact.py
 			)
 			self.assertEqual((kw["reference_doctype"], kw["reference_name"]), ("Scheduler Booking", doc.name))
-			self.assertEqual((kw["add_unsubscribe_link"], kw["wrapper"], kw["add_css"], kw["delayed"]), (0, mail.WRAPPER, False, True))
+			self.assertEqual((kw["add_unsubscribe_link"], kw["raw_html"], kw["add_css"], kw["delayed"]), (0, True, False, True))
 			# only the mail that carries the manage link is redacted once sent
-			self.assertEqual(kw["redact_message_after_send"], kw["recipients"] == [address])
+			if MAIL_REDACTION:
+				self.assertEqual(kw["redact_message_after_send"], kw["recipients"] == [address])
 		self.assertTrue(all(row.html for row in self.queued(doc)))
 
 	def test_the_queued_mail_is_multipart_alternative_with_the_written_twin(self):
@@ -496,11 +498,11 @@ class TestReconnectMailCall(g.GoogleCase):
 		self.assertEqual(
 			set(kw),
 			{"recipients", "sender", "subject", "template", "args", "reference_doctype", "reference_name",
-			 "add_unsubscribe_link", "wrapper", "add_css", "now"},
+			 "add_unsubscribe_link", "raw_html", "add_css", "now"},
 		)
 		self.assertEqual(kw["subject"], "Connect your Google account again")
 		self.assertEqual((kw["reference_doctype"], kw["reference_name"], kw["now"]), ("Scheduler Connection", self.conn, True))
-		self.assertEqual((kw["add_unsubscribe_link"], kw["wrapper"], kw["add_css"]), (0, mail.WRAPPER, False))
+		self.assertEqual((kw["add_unsubscribe_link"], kw["raw_html"], kw["add_css"]), (0, True, False))
 		row = frappe.get_all("Email Queue", filters={"reference_doctype": "Scheduler Connection", "reference_name": self.conn}, pluck="message")
 		msg = email.message_from_string(row[0])
 		types = [p.get_content_type() for p in msg.walk()]

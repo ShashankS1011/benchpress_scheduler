@@ -605,8 +605,11 @@ class TestFreeBusy(GoogleCase):
 		self.assertEqual(frappe.db.get_value("Scheduler Connection", name, "status"), "Needs reauth")
 		self.assertEqual(state.connection_state("Google", "Host", HOST_USER)["state"], "needs_reauth")
 		# Frappe deletes the Token Cache in a job: the row still says reconnect afterwards
-		queued = [c.args[0] for c in frappe.enqueue.call_args_list if c.args]
-		self.assertIn("frappe.integrations.doctype.connected_app.connected_app.delete_token_cache", queued)
+		from frappe.integrations.doctype.connected_app import connected_app
+
+		if hasattr(connected_app, "delete_token_cache"):  # Frappe 16.54+ deletes it in a job
+			queued = [c.args[0] for c in frappe.enqueue.call_args_list if c.args]
+			self.assertIn("frappe.integrations.doctype.connected_app.connected_app.delete_token_cache", queued)
 		frappe.delete_doc("Token Cache", token_cache_name(HOST_USER), force=True, ignore_permissions=True)
 		self.assertEqual(state.connection_state("Google", "Host", HOST_USER)["state"], "needs_reauth")
 		self.assertTrue(state.host_calendar_connection(self.host.name))

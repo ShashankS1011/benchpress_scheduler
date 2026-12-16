@@ -51,7 +51,7 @@ class TestSec06Markup(IntegrationTestCase):
 			"booking_url",  # inside {% block button_url %}: base.html prints it as {{ button_url|e }}
 			"booking.join_url",
 			"book_again_url",
-			"content",  # wrapper.html: the body rendered (and escaped) by the templates above
+			"content",  # auth_email.html: the account email part Frappe rendered
 			"caller()",  # base.html macro body, escaped by its caller
 			"links_html",  # base.html: the links block, built by the template from escaped values
 			"'0' if last else '14px'",  # a literal
@@ -143,7 +143,8 @@ class TestSec09WebsiteUsers(IntegrationTestCase):
 		self.assertFalse(is_system_user())  # Frappe adds `exc` to an error answer only for system users
 
 	def test_an_invited_host_is_a_website_user_and_reaches_the_host_app(self):
-		from frappe.core.api.user_invitation import invite_by_email
+		# Frappe's invite_by_email; with the extra invite params on every Frappe 16 (they came in 16.11)
+		from benchpress_scheduler.compat import frappe_invite_by_email as invite_by_email
 
 		from benchpress_scheduler.tests.test_int_jobs import real_outgoing_account
 

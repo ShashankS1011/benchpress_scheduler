@@ -13,9 +13,9 @@ apps it also redirects instead of raising and lets the calendar app finish the c
 
 import frappe
 from frappe.integrations.doctype.connected_app.connected_app import callback as frappe_connected_app_callback
-from frappe.rate_limiter import rate_limit
 
 from benchpress_scheduler.api._common import require_role
+from benchpress_scheduler.compat import rate_limit
 from benchpress_scheduler.engine import ratelimit
 from benchpress_scheduler.integrations import google, oauth_connection
 from benchpress_scheduler.integrations.base import log_error_redacted
