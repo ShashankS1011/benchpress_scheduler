@@ -4,6 +4,17 @@ All notable changes to Benchpress Scheduler are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Frappe 16.54 or later is now required, as the code always needed.** The app declared Frappe 16.50, but the
+  rate limits on the booking API pass `endpoint=` (Frappe 16.53) and `user_based=` (Frappe 16.54) to
+  `frappe.rate_limiter.rate_limit`. On an older bench, such as a Frappe Cloud bench group not yet updated, the
+  install went ahead and every request then failed with `TypeError: rate_limit() got an unexpected keyword
+  argument 'endpoint'`. Bench now refuses the install on such a bench; update its Frappe first. 0.3.0 and 0.3.1
+  need 16.54 too.
+
 ## [0.3.1] - 2026-12-15
 
 The Administrator can sign in on the sign-in page again, a new host is asked to connect their Google Calendar, team
