@@ -7,9 +7,8 @@ app_license = "agpl-3.0"
 app_logo_url = "/assets/benchpress_scheduler/images/benchpress-scheduler.svg"
 
 # Bench enforces this range from pyproject.toml [tool.bench.frappe-dependencies]; tests/test_packaging.py keeps the two
-# equal. 16.28 brings sendmail(redact_message_after_send=...), 16.50 a background job's own language in print_language,
-# 16.53 rate_limit(endpoint=...) and 16.54 rate_limit(user_based=...). An older Frappe fails on import, not at install.
-required_frappe_version = ">=16.54.0,<17.0.0"
+# equal. Every Frappe 16 runs the app: compat.py gives an older 16 what a later one brought (16.11 to 16.61).
+required_frappe_version = ">=16.0.0,<17.0.0"
 
 # The v16 apps screen (/apps) and the apps list in the Scheduler user menu (frappe.apps.get_apps).
 add_to_apps_screen = [
@@ -136,6 +135,11 @@ override_whitelisted_methods = {
 	# Google returns to Frappe's OAuth callback, which raises on a bad state or token answer; this one redirects
 	# to the integrations page for the app's own two Google apps and leaves any other one to Frappe.
 	"frappe.integrations.doctype.connected_app.connected_app.callback": "benchpress_scheduler.api.oauth.connected_app_callback",
+	# Settings > System adds and removes Scheduler Admins with these; Frappe has them from 16.61 (compat.py)
+	"frappe.core.doctype.user.user.bulk_add_roles": "benchpress_scheduler.compat.bulk_add_roles",
+	"frappe.core.doctype.user.user.bulk_remove_roles": "benchpress_scheduler.compat.bulk_remove_roles",
+	# Settings > Email sends its test email with this; System Users only on every 16 (Frappe does so from 16.60.1)
+	"frappe.core.doctype.communication.email.make": "benchpress_scheduler.compat.make",
 }
 # The invitation email shows this address instead of Frappe's method path
 website_redirects = [

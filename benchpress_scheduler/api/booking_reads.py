@@ -20,6 +20,7 @@ from frappe.query_builder import Order
 from frappe.query_builder.functions import Coalesce, Count
 from pypika.terms import ExistsCriterion
 
+from benchpress_scheduler.compat import execution_timeout
 from benchpress_scheduler.engine.slots import MAX_BOOKING_SPAN
 
 BOOKING = "Scheduler Booking"
@@ -192,7 +193,7 @@ def run_in_time(query, run_args: dict):
 	if remaining <= 0:
 		raise frappe.QueryTimeoutError("booking read deadline passed")
 	if frappe.db.db_type != "mariadb":
-		with frappe.db.execution_timeout(remaining):
+		with execution_timeout(remaining):
 			return query.run(**run_args)
 	sql, params = query.walk()
 	return frappe.db.sql(f"SET STATEMENT max_statement_time={remaining:.3f} FOR {sql}", params, **run_args)

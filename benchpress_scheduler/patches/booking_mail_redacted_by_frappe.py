@@ -3,14 +3,16 @@ the booking mail queued before that, only the copies that still carry a manage l
 gets the flag (so Frappe, or notify/redact.py after the Error grace, deals with it), a sent one loses its body now. The
 old sweep stopped working on Frappe 16.55, so sent copies of any age may still hold a live link. Host copies carry no
 link and stay readable. Safe to run more than once: a flagged or already redacted copy is skipped, and only the
-redaction itself moves `modified`."""
+redaction itself moves `modified`. Before Frappe 16.28 Email Queue has no such flag and notify/redact.py keeps its
+own sweep: nothing to do."""
 
 import email
 import re
 
 import frappe
-from frappe.email.doctype.email_queue.email_queue import REDACTED_MESSAGE
 from frappe.utils import create_batch
+
+from benchpress_scheduler.compat import MAIL_REDACTION, REDACTED_MESSAGE
 
 BOOKING = "Scheduler Booking"
 MANAGE_LINK = re.compile(r"/book/r#[A-Za-z0-9_-]+")
@@ -18,6 +20,8 @@ PAGE = 500
 
 
 def execute():
+	if not MAIL_REDACTION:
+		return
 	unsent = stored_with_manage_link(
 		{"status": ("in", ["Not Sent", "Sending", "Partially Sent", "Error"]), "redact_message_after_send": 0}
 	)

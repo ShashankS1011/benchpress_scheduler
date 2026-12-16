@@ -271,3 +271,30 @@ if IntegrationTestCase is not None:
 			self.assertNotIn(manage_token_leak, text)
 			self.assertIn("[redacted]", text)
 			frappe.db.delete("Error Log", {"method": title})
+
+		def test_frappes_error_hooks_never_see_the_raw_exception(self):
+			"""Frappe's log_error gives the handled exception to its Sentry hook (telemetry), and Frappe 16.0 prints its
+			traceback to frappe.log when that hook fails outside a request or job."""
+			import sys
+			import traceback
+			from unittest import mock
+
+			import frappe
+
+			seen = []
+
+			def spy(*args, **kwargs):
+				exc = sys.exc_info()[1]
+				seen.append((exc, "".join(traceback.format_exception(exc)) if exc else ""))
+
+			with mock.patch.object(frappe, "log_error", side_effect=spy):
+				try:
+					raise RuntimeError(f"550 rejected, manage link /book/r#{FAKE_TOKEN}")
+				except RuntimeError:
+					base.log_error_redacted("Scheduler: mail failed")
+			self.assertEqual(len(seen), 1)
+			exc, printed = seen[0]
+			self.assertIsInstance(exc, base.RedactedError)
+			self.assertTrue(exc.__suppress_context__)
+			self.assertNotIn(FAKE_TOKEN, printed)
+			self.assertNotIn("550 rejected", printed)

@@ -143,7 +143,8 @@ class TestSec09WebsiteUsers(IntegrationTestCase):
 		self.assertFalse(is_system_user())  # Frappe adds `exc` to an error answer only for system users
 
 	def test_an_invited_host_is_a_website_user_and_reaches_the_host_app(self):
-		from frappe.core.api.user_invitation import invite_by_email
+		# Frappe's invite_by_email; with the extra invite params on every Frappe 16 (they came in 16.11)
+		from benchpress_scheduler.compat import frappe_invite_by_email as invite_by_email
 
 		from benchpress_scheduler.tests.test_int_jobs import real_outgoing_account
 

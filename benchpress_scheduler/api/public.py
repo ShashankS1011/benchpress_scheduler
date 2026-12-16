@@ -24,10 +24,10 @@ import traceback
 from datetime import datetime, timedelta, timezone
 
 import frappe
-from frappe.rate_limiter import rate_limit
 from frappe.utils import validate_email_address
 
 from benchpress_scheduler.api._common import SlotTakenError, invalid, sched_error
+from benchpress_scheduler.compat import rate_limit
 from benchpress_scheduler.engine import antispam
 from benchpress_scheduler.engine import booking as engine
 from benchpress_scheduler.engine import ratelimit

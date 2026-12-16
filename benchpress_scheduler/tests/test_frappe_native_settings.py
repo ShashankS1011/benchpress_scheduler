@@ -186,7 +186,8 @@ class TestFrappeNativeSettings(IntegrationTestCase):
 
 	# -- the test email ---------------------------------------------------------------------------------------
 	def test_the_test_email_is_frappes_own_make_for_staff_only(self):
-		from frappe.core.doctype.communication.email import make
+		# what a request reaches: Frappe's make through hooks.py (compat.make, System Users only on every 16)
+		make = frappe.get_attr(frappe.override_whitelisted_method("frappe.core.doctype.communication.email.make"))
 
 		self._account(default_outgoing=1)
 		frappe.set_user(STAFF)
@@ -211,7 +212,8 @@ class TestFrappeNativeSettings(IntegrationTestCase):
 		return {r["name"] for r in self.as_user(user, frappe.client.get_list, "User", fields=["name", "full_name", "last_login"], filters=filters, limit_page_length=0)}
 
 	def test_staff_lists_adds_and_removes_scheduler_admins(self):
-		from frappe.core.doctype.user.user import bulk_add_roles, bulk_remove_roles
+		# Frappe's paths, routed through compat.py by hooks.py (Frappe has them from 16.61)
+		from benchpress_scheduler.compat import bulk_add_roles, bulk_remove_roles
 
 		_user(OTHER, ["Scheduler Host"])
 		self.assertIn(ADMIN, self._admins())

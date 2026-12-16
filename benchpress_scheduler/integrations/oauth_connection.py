@@ -142,7 +142,13 @@ class TimedConnectedApp(ConnectedApp):
 		if busy.remaining_seconds() is not None:
 			return self.get_token_in_budget(user)
 		self.refresh_error = None
-		token_cache = super().get_active_token(user)
+		try:
+			token_cache = super().get_active_token(user)
+		except Exception:
+			# A failure after a good refresh answer (saving the new token): later Frappe 16 logs it and answers None,
+			# an older one lets it through. Both become a retry below, never "Needs reauth".
+			self.log_error("Token Refresh Error")
+			token_cache = None
 		if token_cache is None and self.token_cache_found and not refused_grant(self.refresh_error):
 			error = self.refresh_error or ProviderError("auth_error", True, f"{self.label} could not refresh the connection.")
 			raise token_error(error, self.label)

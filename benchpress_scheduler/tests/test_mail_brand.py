@@ -14,9 +14,9 @@ import re
 from unittest import mock
 
 import frappe
-from frappe.email.email_body import get_formatted_html
 from frappe.tests import IntegrationTestCase
 
+from benchpress_scheduler.compat import formatted_whole_html
 from benchpress_scheduler.notify import brand as B
 from benchpress_scheduler.notify import mail, tokens
 from benchpress_scheduler.tests import test_int_mail as m
@@ -42,7 +42,7 @@ def formatted(kind, audience, **over):
 	"""The HTML part as the Email Queue builds it: mail.render, then get_formatted_html with Premailer."""
 	html = mail.render(kind, sample(kind, audience, **over))
 	account = frappe._dict(footer="", email_id="demo.sender@example.com")
-	return get_formatted_html("Demo subject line", html, wrapper=mail.WRAPPER, add_css=False, email_account=account)
+	return formatted_whole_html("Demo subject line", html, mail.WRAPPER, add_css=False, email_account=account)
 
 
 def variants():

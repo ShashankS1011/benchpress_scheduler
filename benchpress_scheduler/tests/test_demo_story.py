@@ -129,7 +129,8 @@ class TestDemoStory(IntegrationTestCase):
 		_quiet(load.reset)  # a clean start: a story run may have left invites behind
 		created = {u: frappe.db.get_value("User", u, "creation") for u in D.USER_EMAILS}
 		others = set(frappe.get_all("Scheduler Host", filters={"is_demo": 0, "user": ("not in", D.STORY_INVITES)}, pluck="name"))
-		from frappe.core.api.user_invitation import invite_by_email
+		# Frappe's invite_by_email; with the extra invite params on every Frappe 16 (they came in 16.11)
+		from benchpress_scheduler.compat import frappe_invite_by_email as invite_by_email
 
 		frappe.set_user(ADMIN)  # story step 5: Settings > People invites a host
 		invite_by_email(D.STORY_INVITES[0], ["Scheduler Host"], "/scheduler", "benchpress_scheduler", host_full_name=D.STORY_HOST_NAME, host_time_zone="Asia/Kolkata")

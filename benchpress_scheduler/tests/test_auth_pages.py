@@ -187,7 +187,7 @@ class TestAuthPages(IntegrationTestCase):
 		frappe.set_user("Guest")
 		request("/update-password", "key=abc")
 		ctx = update_password.get_context(frappe._dict())
-		self.assertIn("logo", ctx)  # Frappe's own get_context ran
+		self.assertEqual(ctx.parents, [{"name": "me", "title": "My Account"}])  # Frappe's own get_context ran (every 16)
 		self.assertEqual(ctx.boot["sched_boot"]["page"], "update-password")
 		self.assertFalse(ctx.boot["sched_boot"]["auth"]["signed_in"])
 

@@ -3,7 +3,8 @@
 ``run_job(job)`` is the handler of every ``kind == "mail"`` Scheduler Job. One job is one message to one
 person: the invitee, or one host. It renders ``templates/emails/bp_scheduler_<kind>.html`` in the recipient's time
 zone and the site language, attaches the invitation ``.ics`` for the invitee (confirmation, rescheduled, cancelled),
-and hands it to ``frappe.sendmail`` (``add_unsubscribe_link=0``, a pass-through wrapper, so Frappe adds no footer).
+and hands it to ``frappe.sendmail`` (``add_unsubscribe_link=0``, a pass-through wrapper, so Frappe adds no footer;
+``compat.whole_html`` before Frappe 16.50).
 Frappe renders ``template`` with ``args``: the ``.html`` as the HTML part and the written ``.txt`` twin as the text part
 (plan 40 §3.5, D-28). The Email Queue
 row is written in the job's transaction and sent by ``_send_after_commit`` as soon as the job commits, not at
@@ -17,7 +18,7 @@ no outgoing account the job fails with "Email is not set up" and the booking sta
 Nothing here logs or copies the manage token: it is read from the job's hand-off field into a local named
 ``manage_token`` (the traceback sanitizer hides such names) and only ever lands in the mail body. A mail that carries it
 is queued with ``redact_message_after_send``: Frappe drops the stored body once the server took it (SEC-05,
-``notify/redact.py`` covers mail that failed for good).
+``notify/redact.py`` covers mail that failed for good, and does it all on a Frappe before 16.28).
 """
 
 from __future__ import annotations
@@ -28,9 +29,9 @@ from datetime import timedelta
 from email.utils import formataddr
 
 import frappe
-from frappe.translate import print_language
 from frappe.utils import format_date, get_url
 
+from benchpress_scheduler.compat import MAIL_REDACTION, print_language, whole_html
 from benchpress_scheduler.engine import history
 from benchpress_scheduler.engine import tz as _tz
 from benchpress_scheduler.engine.validation import plural, utcnow
@@ -88,6 +89,11 @@ def display_name(value, limit: int = 60) -> str:
 
 def site_language() -> str:
 	return frappe.get_system_settings("language") or "en"
+
+
+def redact_after_send(carries_manage_link: bool) -> dict:
+	"""Frappe drops the stored body of such a mail once sent (16.28); before that notify/redact.py does it."""
+	return {"redact_message_after_send": carries_manage_link} if MAIL_REDACTION else {}
 
 
 def mail_language():
@@ -641,10 +647,10 @@ def send_booking_mail(job):
 		reference_doctype=BOOKING,
 		reference_name=booking.name,
 		add_unsubscribe_link=0,
-		wrapper=WRAPPER,
+		**whole_html(WRAPPER, lambda: render(kind, ctx)),  # the mail is a whole HTML document: no Frappe footer
 		add_css=False,
 		delayed=True,
-		redact_message_after_send="manage_token_url" in ctx,
+		**redact_after_send("manage_token_url" in ctx),
 	)
 	if not queue:
 		raise ProviderError("not_queued", False, "The mail could not be queued.")

@@ -15,12 +15,10 @@ import re
 
 import frappe
 from frappe.core.api.user_invitation import cancel_invitation as frappe_cancel_invitation
-from frappe.core.api.user_invitation import invite_by_email as frappe_invite_by_email
-from frappe.core.api.user_invitation import resend_invitation as frappe_resend_invitation
 from frappe.core.doctype.user_invitation.user_invitation import UserInvitation
 from frappe.model.naming import append_number_if_name_exists
-from frappe.rate_limiter import rate_limit
 
+from benchpress_scheduler.compat import frappe_invite_by_email, frappe_resend_invitation, rate_limit
 from benchpress_scheduler.engine import ratelimit
 from benchpress_scheduler.engine.validation import RESERVED_SLUGS, check_timezone, known_zone, plain
 

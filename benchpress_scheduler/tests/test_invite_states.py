@@ -16,13 +16,15 @@ import re
 from unittest.mock import patch
 
 import frappe
-from frappe.core.api.user_invitation import get_pending_invitations, invite_by_email
+from frappe.core.api.user_invitation import get_pending_invitations
+from frappe.core.doctype.user_invitation.user_invitation import UserInvitation
 from frappe.tests import IntegrationTestCase
 from werkzeug.test import EnvironBuilder
 
 from benchpress_scheduler import invites
 from benchpress_scheduler.api import _setup
 from benchpress_scheduler.api import admin as admin_api
+from benchpress_scheduler.compat import frappe_invite_by_email as invite_by_email  # extra params on every 16
 from benchpress_scheduler.tests import rest
 from benchpress_scheduler.tests.test_int_jobs import real_outgoing_account
 
@@ -75,6 +77,11 @@ def _clear_counters():
 	for counter in COUNTERS:
 		frappe.cache.delete_keys(counter)
 
+
+# sends the invitation mail, on inviting and on resending: send_invitation_mail from Frappe 16.28, _after_insert before
+SEND_MAIL = "frappe.core.doctype.user_invitation.user_invitation.UserInvitation." + (
+	"send_invitation_mail" if hasattr(UserInvitation, "send_invitation_mail") else "_after_insert"
+)
 
 class TestInvitations(IntegrationTestCase):
 	@classmethod
@@ -303,7 +310,7 @@ class TestInvitations(IntegrationTestCase):
 		self.invite(INVITES[0])
 		self.invite(INVITES[1])
 		first, second = self.invitation(INVITES[0]).name, self.invitation(INVITES[1]).name
-		with patch("frappe.core.doctype.user_invitation.user_invitation.UserInvitation.send_invitation_mail") as send:
+		with patch(SEND_MAIL) as send:
 			for n in range(3):
 				self.assertEqual(self.resend(first), 200, f"resend {n + 1}")
 			self.assertEqual(self.resend(first), 429)
@@ -316,7 +323,7 @@ class TestInvitations(IntegrationTestCase):
 
 	def test_inviting_someone_with_an_account_again_counts_as_sending_again(self):
 		"""A host invited before User Invitation gets Resend as a fresh invitation: the same limit applies."""
-		with patch("frappe.core.doctype.user_invitation.user_invitation.UserInvitation.send_invitation_mail"):
+		with patch(SEND_MAIL):
 			self.assertEqual(self.invite_limited(HOST2), 200)
 			name = self.invitation(HOST2).name
 			self.assertEqual(self.resend(name), 200)
@@ -337,7 +344,7 @@ class TestInvitations(IntegrationTestCase):
 		for email in INVITES:
 			self.invite(email)
 		names = [self.invitation(email).name for email in INVITES]
-		with patch("frappe.core.doctype.user_invitation.user_invitation.UserInvitation.send_invitation_mail") as send:
+		with patch(SEND_MAIL) as send:
 			for name in names[:3]:
 				for _ in range(3):
 					self.assertEqual(self.resend(name), 200)
@@ -350,7 +357,7 @@ class TestInvitations(IntegrationTestCase):
 		"""A refused caller never uses up an invitation's resends."""
 		self.invite(INVITES[0])
 		name = self.invitation(INVITES[0]).name
-		with patch("frappe.core.doctype.user_invitation.user_invitation.UserInvitation.send_invitation_mail") as send:
+		with patch(SEND_MAIL) as send:
 			for user in (HOST, NOROLE, "Guest") * 2:
 				self.assertEqual(self.resend(name, user=user), 403, user)
 			for _ in range(3):

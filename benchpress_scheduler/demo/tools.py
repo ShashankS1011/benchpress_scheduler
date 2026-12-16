@@ -200,14 +200,11 @@ def strip_style(html):
 
 def mail_pipeline(kind, ctx):
     """One mail through the shipping path: {subject, html, nostyle, text}. html is get_formatted_html's output."""
-    from frappe.email.email_body import get_formatted_html
-
+    from benchpress_scheduler.compat import formatted_whole_html
     from benchpress_scheduler.notify import mail
 
     account = frappe._dict(footer="", email_id="demo.sender@example.com")
-    html = get_formatted_html(
-        ctx["subject"], mail.render(kind, ctx), wrapper=mail.WRAPPER, add_css=False, email_account=account
-    )
+    html = formatted_whole_html(ctx["subject"], mail.render(kind, ctx), mail.WRAPPER, add_css=False, email_account=account)
     return {"subject": ctx["subject"], "html": html, "nostyle": strip_style(html), "text": mail.render_text(kind, ctx)}
 
 

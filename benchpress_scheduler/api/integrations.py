@@ -6,9 +6,9 @@ Stub states are honest: every card is `not_configured` (plan §3.5), nothing eve
 import frappe
 from frappe.query_builder import Order
 from frappe.query_builder.functions import Count, Lower
-from frappe.rate_limiter import rate_limit
 
 from benchpress_scheduler.api._common import ADMIN_ROLE, HOST_ROLE, invalid, is_admin, is_system_manager, require_role, sched_error
+from benchpress_scheduler.compat import rate_limit
 from benchpress_scheduler.engine import ratelimit
 from benchpress_scheduler.integrations import busy, gmail, google, state, store, webhooks
 from benchpress_scheduler.integrations.base import ProviderError, redact_text

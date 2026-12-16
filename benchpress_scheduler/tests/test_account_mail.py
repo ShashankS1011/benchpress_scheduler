@@ -1,9 +1,12 @@
 """Account emails in the Scheduler look (notify/account_mail.py; owner, 12 Dec 2026: the welcome email said
 "Welcome to Frappe" with the Frappe logo). Rendered, not sent; rolled back."""
 
+import inspect
 import re
+import unittest
 
 import frappe
+from frappe.email.email_body import get_formatted_html
 from frappe.tests import IntegrationTestCase
 
 from benchpress_scheduler.notify import account_mail
@@ -14,6 +17,9 @@ def _text(html: str) -> str:
 	return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
 
 
+# Frappe sends account mail in templates/emails/auth_email.html (which the app overrides) from 16.50; before, in its
+# standard frame, and get_formatted_html takes no wrapper.
+@unittest.skipUnless("wrapper" in inspect.signature(get_formatted_html).parameters, "Frappe 16.50+ account mail frame")
 class TestAccountMail(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
