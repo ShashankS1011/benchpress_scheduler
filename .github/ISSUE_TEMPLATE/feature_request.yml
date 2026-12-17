@@ -1,0 +1,81 @@
+name: Feature request
+description: Tell us about a problem Benchpress Scheduler could solve for you.
+title: "[Feature]: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Before you start:
+
+        - Read the [roadmap](https://github.com/Venkateshvenki404224/benchpress_scheduler/blob/develop/ROADMAP.md). If your idea is already there, give its issue a 👍 instead of opening a new one.
+        - Search the [open issues](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). We sort feature requests by 👍 reactions. Votes inform the order; they do not decide it.
+        - Questions and set-up help go to [Discussions](https://github.com/Venkateshvenki404224/benchpress_scheduler/discussions).
+
+        Tell us the problem first. A clear problem helps more than a finished design.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+      placeholder: When a customer books a demo, I have to ... because ...
+    validations:
+      required: true
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who has this problem?
+      multiple: true
+      options:
+        - Host
+        - Team manager
+        - Workspace admin (Scheduler Admin)
+        - Site administrator (System Manager)
+        - Invitee (the person who books)
+        - Developer connecting another tool
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you work around it today?
+      description: Another tool, a manual step, or nothing at all.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea (optional)
+      description: How you picture it working. Screenshots or links to other tools that do it well are welcome.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Booking page or embed
+        - Host app (event types, availability, bookings)
+        - Teams, round robin or routing
+        - Calendars, video or other integrations
+        - Emails, SMS or reminders
+        - API or webhooks
+        - Reports
+        - Languages and translations
+        - Privacy, security or sign-in
+        - AI assistants
+        - Docs
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: How you run it (optional)
+      description: Frappe Cloud, your own bench or Docker, and the Frappe version.
+      placeholder: Frappe Cloud, Frappe 16.62
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can test it on my site.
+        - label: I would like to build it, with some guidance.

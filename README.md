@@ -13,7 +13,8 @@
   <a href="#watch-how-it-works"><strong>Watch how</strong></a> ·
   <a href="#installation">Installation</a> ·
   <a href="#features">Features</a> ·
-  <a href="#documentation">Documentation</a>
+  <a href="#documentation">Documentation</a> ·
+  <a href="ROADMAP.md">Roadmap</a>
 </p>
 
 <img width="1400" alt="Benchpress Scheduler: the host dashboard on a laptop and the booking page on a phone" src=".github/screenshots/hero.png">
@@ -209,6 +210,7 @@ All screenshots show invented demo data, in the default dark theme.
 | [Running in production](docs/OPERATIONS.md) | The production checklist, monitoring, backups, upgrading, rate limits |
 | [Scale](docs/SCALE.md) | How it was tested with 1,000,000 bookings, the numbers, and the limits |
 | [Changelog](CHANGELOG.md) | What changed in each version, with upgrade notes |
+| [Roadmap](ROADMAP.md) | What we build now, next and later, what we will not build, and how to ask for a feature |
 | [Development](docs/DEVELOPMENT.md) · [Demo data](docs/DEMO-DATA.md) | Local setup, tests, architecture, roles, email testing with Mailpit; the invented demo workspace |
 | [UI standards](docs/UI-STANDARDS.md) | Every interface and email rule with its source link and the check that enforces it; how to add a component |
 
@@ -277,6 +279,16 @@ More detail: [Assignment rules](docs/ASSIGNMENT-RULES.md).
 
 > [!NOTE]
 > The Google integration is built from Google's API documentation and checked against its documented responses. Benchpress makes the first connection together with each client. Details: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
+## What's next
+
+Now, for 1.0: an install command that gives the current release, translations that work, privacy requests for
+invitees, a published API, a public demo and a Frappe Cloud Marketplace listing. After that: booking pages in the
+invitee's language, SMS reminders, Zoom, Outlook and Teams, and routing forms. Payments and workflows come later.
+Benchpress Scheduler stays fully open: no feature will move to a closed or paid edition.
+
+The [roadmap](ROADMAP.md) has the full list, what we will not build and why, and how to ask for a feature. Vote with
+a 👍 on the [issues](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues) you want most.
 
 ## Security
 
