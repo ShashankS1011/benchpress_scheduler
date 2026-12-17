@@ -27,3 +27,6 @@ frontend/node_modules/
 /frontend/.reports/
 # UI redesign T-23: the mail renderer output (demo/tools.render_mails; local QA evidence, not shipped)
 /_mail_render/
+
+# a bench build links the app's node_modules here
+/benchpress_scheduler/public/node_modules

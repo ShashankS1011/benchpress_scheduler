@@ -4,6 +4,17 @@ All notable changes to Benchpress Scheduler are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A site that already has "Sign in with Google" no longer asks for Google keys again (#45).** When Google Settings
+  has no client but a Google Social Login Key has a client ID and secret, the workspace Google card says so, and a
+  System Manager can use that client for Calendar, Meet and Gmail with one click (**Use these keys** in the key
+  dialog). The server copies the client, so its secret never reaches the browser. The dialog lists what Google Cloud
+  still needs: the redirect addresses registered on that client, and the Calendar and Gmail APIs turned on. A
+  Scheduler Admin reads that the keys exist and that a System Manager can use them.
+
 ## [0.3.2] - 2026-12-17
 
 Every Frappe 16 runs the app, from 16.0.0 to the latest version-16, and its frontend builds on every Node 24, so it

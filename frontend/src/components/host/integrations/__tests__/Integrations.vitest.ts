@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { badgeOf, lineOf, relativeTime, type Card } from '../state'
+import { badgeOf, lineOf, plainLine, relativeTime, type Card } from '../state'
 import IntegrationCard from '../IntegrationCard.vue'
 import ClientForm from '../ClientForm.vue'
 import RedirectUris from '../RedirectUris.vue'
@@ -53,6 +53,27 @@ describe('components', () => {
     await w.get('form').trigger('submit')
     expect(post).not.toHaveBeenCalled()
     expect(w.find('[data-testid=client-error]').exists()).toBe(true)
+  })
+  // #45: "Sign in with Google" already has a client; the form offers it first and never sends a secret.
+  it('client form offers the sign-in client and uses it without sending a secret', async () => {
+    const done = card({ state: 'not_connected', client_id: 'FAKE-SIGN-IN.apps.example.com' })
+    post.mockResolvedValue(done)
+    const w = mount(ClientForm, { props: { card: card({ sign_in_keys: true, sign_in_client_id: 'FAKE-SIGN-IN.apps.example.com' }) }, attachTo: document.body })
+    expect(w.get('[data-testid=sign-in-keys]').text()).toContain('FAKE-SIGN-IN.apps.example.com')
+    expect(w.get('[data-testid=sign-in-keys]').text()).toContain('Gmail API')
+    await w.get('[data-testid=use-sign-in-keys]').trigger('click')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('integrations.use_sign_in_google_client', {})
+    expect(w.emitted('saved')?.[0]).toEqual([done])
+    w.unmount()
+  })
+  it('client form shows no sign-in offer once Google has its own client or without one', () => {
+    for (const c of [card(), card({ state: 'not_connected', sign_in_keys: true, sign_in_client_id: 'FAKE-SIGN-IN' })]) {
+      expect(mount(ClientForm, { props: { card: c } }).find('[data-testid=sign-in-keys]').exists()).toBe(false)
+    }
+  })
+  it('a Scheduler admin reads that the sign-in keys exist and who can use them', () => {
+    expect(plainLine(card({ sign_in_keys: true }))).toBe('Google sign-in on this site already has keys. A System Manager can use them here too.')
   })
   it('lists every redirect address', () => {
     const w = mount(RedirectUris, { props: { heading: 'R', uris: ['https://a/x', 'https://a/y', 'https://a/z'] } })

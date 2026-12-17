@@ -19,6 +19,10 @@ export interface Card {
   notes: string
   /** Workspace cards only: the saved client ID (a public identifier, never the secret). */
   client_id?: string
+  /** Workspace Google card without its own client: the site's "Sign in with Google" has a client to reuse (#45). */
+  sign_in_keys?: boolean
+  /** The same, for System Managers only: that client's ID (public). The server copies the secret itself. */
+  sign_in_client_id?: string
   /** Optional: 'host' for a personal connection, 'workspace' (default for an admin) for the shared one. */
   scope?: string
   /** Host cards of Google Calendar: the calendars the connection knows. */
@@ -107,6 +111,7 @@ export function plainBadge(card: Card): { label: string; tone: Tone } {
 /** Kept for reference: the 0.2 line on a plain card before the keys were in (replaced by ADMIN_KEYS_NOTE, T-35). */
 export const ONBOARDING_LINE = 'Benchpress connects this with you during onboarding.'
 export function plainLine(card: Card): string {
+  if (card.state === 'not_configured' && card.sign_in_keys) return __(SIGN_IN_KEYS_NOTE)
   if (card.state === 'not_configured') return __(ADMIN_KEYS_NOTE)
   if (card.state === 'not_connected') return __('Each host connects their own Google account on this page.')
   return lineOf(card, false)
@@ -115,6 +120,10 @@ export function plainLine(card: Card): string {
 // Admin first (ux spec 44 sections 3.5 and 3.6; plan 40 D-06, D-30). No sentence here names a person: "who" is a role.
 /** The Google card of a Scheduler Admin who is not a System Manager, keys missing. */
 export const ADMIN_KEYS_NOTE = 'A System Manager adds these keys (Benchpress support on a hosted site). Until then hosts see Not configured.'
+/** The same card when "Sign in with Google" already has a client a System Manager can reuse (#45). */
+export const SIGN_IN_KEYS_NOTE = 'Google sign-in on this site already has keys. A System Manager can use them here too.'
+/** A System Manager's card in that case. */
+export const STAFF_SIGN_IN_KEYS_LINE = 'Google sign-in on this site already has keys. Use them here too, or add others.'
 /** The key dialog's description. */
 export const KEYS_DIALOG_NOTE = 'A System Manager enters these keys once for the whole workspace. Hosts then connect their own calendars.'
 /** What "Copy request" puts on the clipboard (the step 2 message of ux spec 44 section 3.2); {0} is the site address. */

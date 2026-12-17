@@ -39,6 +39,7 @@ from benchpress_scheduler.integrations.oauth_connection import mark_verified, se
 CONNECTION = "Scheduler Connection"
 BOOKING = "Scheduler Booking"
 SETTINGS = "Google Settings"
+SOCIAL_LOGIN_KEY = "Social Login Key"
 CONNECTED_APP = "Connected App"
 CONNECTED_APP_PROVIDER_NAME = "Benchpress Scheduler Gmail"
 CONNECTED_APP_NAME = "benchpress-scheduler-gmail"  # fixed, so its callback URL is known before anyone connects
@@ -98,6 +99,31 @@ def get_client() -> dict:
 		"client_id": (doc.client_id or "").strip(),
 		"client_secret": doc.get_password("client_secret", raise_exception=False) or "",
 	}
+
+
+def sign_in_client_name() -> str | None:
+	"""The site's "Sign in with Google" (a Google Social Login Key) that has a client ID and a stored secret, the
+	enabled one first (#45). Its client can serve Calendar, Meet and Gmail too, once its Google Cloud project allows
+	those APIs and lists our redirect addresses. Never decrypts the secret."""
+	rows = frappe.get_all(
+		SOCIAL_LOGIN_KEY,
+		filters={"social_login_provider": "Google", "client_id": ("is", "set")},
+		pluck="name",
+		order_by="enable_social_login desc, modified desc",
+	)
+	return next((name for name in rows if state.has_password(SOCIAL_LOGIN_KEY, name, "client_secret")), None)
+
+
+def sign_in_client() -> dict | None:
+	"""``{client_id, client_secret}`` of the sign-in client, or None. Only ``api.integrations`` calls it, after
+	checking for System Manager, and hands it straight to ``save_client``: the secret never leaves the server."""
+	name = sign_in_client_name()
+	if not name:
+		return None
+	doc = frappe.get_doc(SOCIAL_LOGIN_KEY, name)
+	client_id = (doc.client_id or "").strip()
+	client_secret = doc.get_password("client_secret", raise_exception=False) or ""
+	return {"client_id": client_id, "client_secret": client_secret} if client_id and client_secret else None
 
 
 def save_client(client_id: str, client_secret: str) -> None:

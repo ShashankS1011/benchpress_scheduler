@@ -276,6 +276,98 @@ class TestSaveClient(GoogleCase):
 			self.assertNotIn("Google Calendar", text, p.name)
 
 
+SIGN_IN_ID = "FAKE-SIGN-IN-CLIENT-ID.apps.example.com"
+SIGN_IN_SECRET = "FAKE-GOOGLE-CLIENT-SECRET-SIGN-IN"
+
+
+class TestSignInClient(GoogleCase):
+	"""#45: a site that already has "Sign in with Google" offers that client for Calendar, Meet and Gmail."""
+
+	def sign_in_key(self, label, provider="Google", client_id=SIGN_IN_ID, secret=SIGN_IN_SECRET, enabled=1):
+		doc = frappe.get_doc(
+			{
+				"doctype": "Social Login Key",
+				"provider_name": label,
+				"social_login_provider": provider,
+				"enable_social_login": enabled,
+				"client_id": client_id,
+				"client_secret": secret,
+				"base_url": "https://www.googleapis.com",
+				"authorize_url": "https://accounts.google.com/o/oauth2/auth",
+				"access_token_url": "https://accounts.google.com/o/oauth2/token",
+				"redirect_url": "/api/method/frappe.integrations.oauth2_logins.login_via_google",
+			}
+		)
+		doc.insert(ignore_permissions=True)
+		frappe.db.commit()  # nosemgrep
+		self.addCleanup(self.drop_key, doc.name)
+		return doc.name
+
+	@staticmethod
+	def drop_key(name):
+		frappe.set_user("Administrator")
+		frappe.db.delete("Social Login Key", {"name": name})
+		frappe.db.delete("__Auth", {"doctype": "Social Login Key", "name": name})
+		frappe.db.commit()  # nosemgrep
+
+	def test_staff_is_offered_the_sign_in_client_and_uses_it_without_the_secret_in_any_answer(self):
+		self.sign_in_key("T45 Google")
+		self.as_user(STAFF)
+		card = api.google_card("workspace")
+		self.assertEqual((card["state"], card["sign_in_keys"], card["sign_in_client_id"]), ("not_configured", True, SIGN_IN_ID))
+		self.assertNotIn(SIGN_IN_SECRET, json.dumps(api.get_cards()))
+		out = api.use_sign_in_google_client()
+		self.assertNotIn(SIGN_IN_SECRET, json.dumps(out))
+		self.assertEqual((out["state"], out["client_id"], out["sign_in_keys"]), ("not_connected", SIGN_IN_ID, False))
+		self.assertEqual(len(out["redirect_uris"]), 2)
+		frappe.set_user("Administrator")
+		gs = frappe.get_doc("Google Settings")
+		self.assertEqual((gs.enable, gs.client_id, gs.get_password("client_secret")), (1, SIGN_IN_ID, SIGN_IN_SECRET))
+		for provider_name in APP_PROVIDER_NAMES:
+			app = frappe.get_doc("Connected App", {"provider_name": provider_name})
+			self.assertEqual((app.client_id, app.get_password("client_secret")), (SIGN_IN_ID, SIGN_IN_SECRET))
+
+	def test_a_scheduler_admin_learns_the_keys_exist_but_not_the_client_and_cannot_use_them(self):
+		self.sign_in_key("T45 Google")
+		self.as_user(ADMIN)
+		card = api.google_card("workspace")
+		self.assertEqual((card["sign_in_keys"], card["sign_in_client_id"], card["redirect_uris"]), (True, "", []))
+		for user in (ADMIN, HOST_USER):
+			self.as_user(user)
+			with self.assertRaises(frappe.PermissionError):
+				api.use_sign_in_google_client()
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.PermissionError):
+			api.use_sign_in_google_client()
+		frappe.set_user("Administrator")
+		self.assertFalse(state.google_client_configured())
+
+	def test_a_key_without_a_secret_or_of_another_provider_is_not_offered(self):
+		self.sign_in_key("T45 Google No Secret", secret="", enabled=0)
+		self.sign_in_key("T45 GitHub", provider="GitHub")
+		self.as_user(STAFF)
+		card = api.google_card("workspace")
+		self.assertEqual((card["sign_in_keys"], card["sign_in_client_id"]), (False, ""))
+		with self.assertRaises(frappe.ValidationError):
+			api.use_sign_in_google_client()
+		self.assertEqual(frappe.local.response["sched_error"]["code"], "INVALID")
+		frappe.set_user("Administrator")
+		self.assertFalse(state.google_client_configured())
+
+	def test_the_enabled_sign_in_key_wins_over_a_newer_disabled_one(self):
+		self.sign_in_key("T45 Google On", client_id="FAKE-ENABLED.apps.example.com")
+		self.sign_in_key("T45 Google Off", client_id="FAKE-DISABLED.apps.example.com", enabled=0)
+		self.as_user(STAFF)
+		self.assertEqual(api.google_card("workspace")["sign_in_client_id"], "FAKE-ENABLED.apps.example.com")
+
+	def test_once_google_has_its_own_client_nothing_is_offered(self):
+		self.set_client()
+		self.sign_in_key("T45 Google")
+		self.as_user(STAFF)
+		card = api.google_card("workspace")
+		self.assertEqual((card["state"], card["client_id"], card["sign_in_keys"], card["sign_in_client_id"]), ("not_connected", CLIENT_ID, False, ""))
+
+
 class TestBeginOauth(GoogleCase):
 	def test_the_url_is_the_calendar_apps_with_exactly_events_and_freebusy(self):
 		self.set_client()

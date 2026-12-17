@@ -55,6 +55,8 @@ def google_card(scope: str = "host", user: str | None = None) -> dict:
 	if scope == "workspace":
 		configured = state.google_client_configured()
 		staff = is_system_manager()
+		# #45: a site that already has "Sign in with Google" offers its client here instead of asking for keys again.
+		sign_in = None if configured else google.sign_in_client_name()
 		return {
 			"provider": "google",
 			"scope": "workspace",
@@ -66,6 +68,8 @@ def google_card(scope: str = "host", user: str | None = None) -> dict:
 			"redirect_uris": google.redirect_uris() if staff else [],
 			"notes": GOOGLE_NOTE,
 			"client_id": (frappe.db.get_single_value("Google Settings", "client_id") or "").strip() if configured and staff else "",
+			"sign_in_keys": bool(sign_in),
+			"sign_in_client_id": (frappe.db.get_value(google.SOCIAL_LOGIN_KEY, sign_in, "client_id") or "").strip() if sign_in and staff else "",
 		}
 	st = state.connection_state("Google", "Host", user)
 	conn = state.get_connection("Google", "Host", user)
@@ -249,6 +253,20 @@ def save_google_client(client_id: str, client_secret: str):
 	if not client_secret or len(client_secret) > 500:
 		invalid(frappe._("Enter the client secret."), ["client_secret"])
 	google.save_client(client_id.strip(), client_secret)
+	return google_card("workspace")
+
+
+@frappe.whitelist(methods=["POST"])
+@rate_limit(limit=ratelimit.scaled(20), seconds=60, ip_based=False, user_based=True)
+def use_sign_in_google_client():
+	"""Use the client of "Sign in with Google" (the site's Google Social Login Key) for Calendar, Meet and Gmail (#45).
+	The server copies it into Google Settings and the Connected Apps, so the secret never reaches the browser.
+	System Manager only, like save_google_client."""
+	require_role("System Manager")
+	client = google.sign_in_client()
+	if not client:
+		invalid(frappe._("This site has no Google sign-in keys to use. Enter the client ID and secret instead."), [])
+	google.save_client(client["client_id"], client["client_secret"])
 	return google_card("workspace")
 
 
