@@ -269,6 +269,8 @@ For round robin team meetings, an admin can add **assignment rules** (Settings â
 
 More detail: [Assignment rules](docs/ASSIGNMENT-RULES.md).
 
+A small **"Powered by Benchpress Scheduler"** credit shows on booking pages, embeds, sign-in pages, inside the app and in emails. It is on by default and follows the **Show Powered by on booking pages** switch in Scheduler Settings, so a self-hosted workspace can turn it off there. If you can, please keep it on: it helps other teams find the project.
+
 ## Integrations
 
 | Integration | Needs keys | Status |
@@ -299,7 +301,7 @@ The audit is a careful review of the code, not a guarantee. Please report a vuln
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says where questions, ideas and bugs go, how to pick a [good first issue](https://github.com/Venkateshvenki404224/benchpress_scheduler/labels/good%20first%20issue), and how to sign off commits (DCO). Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Every push and pull request runs [CI](.github/workflows/ci.yml): lint, the frontend unit tests, and the full Python test suite on a fresh Frappe v16 site. See [Development](docs/DEVELOPMENT.md) to set up a bench and run the tests locally.
+Issues and pull requests are welcome. Every push and pull request runs [CI](.github/workflows/ci.yml): lint, the frontend unit tests, and the full Python test suite on a fresh Frappe v16 site. See [Development](docs/DEVELOPMENT.md) to set up a bench and run the tests locally.
 
 ## Support
 
