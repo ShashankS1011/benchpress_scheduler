@@ -4,7 +4,7 @@
 2. In a new terminal, from the `frappe-bench` folder:
 
     ```sh
-    bench get-app https://github.com/Venkateshvenki404224/benchpress_scheduler --branch main
+    bench get-app https://github.com/Venkateshvenki404224/benchpress_scheduler --branch develop
     bench new-site scheduler.localhost --install-app benchpress_scheduler
     bench --site scheduler.localhost set-config developer_mode 1
     bench --site scheduler.localhost set-config scheduler_allow_demo 1          # demo data and its tests
