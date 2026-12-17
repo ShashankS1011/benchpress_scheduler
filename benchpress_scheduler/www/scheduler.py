@@ -70,6 +70,12 @@ def demo_allowed(user: str, user_roles: set) -> bool:
 	return user == "Administrator" or "System Manager" in user_roles
 
 
+def _show_powered_by(settings) -> bool:
+	"""The Scheduler Settings credit switch, on by default (as www/book.py and auth_pages.py read it)."""
+	value = settings.get("show_powered_by")
+	return bool(int(1 if value in (None, "") else value))
+
+
 def _page_tokens() -> dict:
 	"""The light token values in hex for the not-allowed page, from the mail token dict (one place, notify/tokens.py)."""
 	from benchpress_scheduler.notify.tokens import mail_tokens
@@ -114,6 +120,7 @@ def get_context(context):
 		"demo_mode": demo,
 		"demo_allowed": demo_allowed(user, user_roles),
 		"site_name": site_name,
+		"show_powered_by": _show_powered_by(settings),
 		"lang": lang,
 	}
 	context.boot = {"sched_boot": sched_boot, "csrf_token": frappe.sessions.get_csrf_token()}
