@@ -124,7 +124,7 @@ Every section of the app has a **Watch how** button that plays its video. All el
   <tr>
     <td valign="top">
       <h4>Set up in one place</h4>
-      Settings opens from your name in the corner: your profile, and for admins the workspace defaults, branding, email, people, assignment rules, calendars and apps, and the activity log. Benchpress staff also get System: the bot check, the Jitsi server, request expiry, who is a Scheduler admin, sign-up and the product page. The dashboard lists the admin's set-up steps in order.
+      Settings opens from your name in the corner: your profile, and for admins the workspace defaults, branding, email, people, assignment rules, calendars and apps, and the activity log. Site administrators with the **System Manager** role also get System: the bot check, the Jitsi server, request expiry, who is a Scheduler admin, sign-up and the product page. The dashboard lists the admin's set-up steps in order.
     </td>
     <td valign="top">
       <h4>A guided start</h4>
@@ -245,7 +245,7 @@ Before going live, set the site's public address (`host_name`), outgoing mail, a
 
 ## Set up as an administrator first
 
-Once a System Manager has given the first admin the **Scheduler Admin** role (Installation, step 1), the workspace needs five steps, three of them required, before hosts can take bookings. Do them first, in this order. Hosts can then do theirs. An admin's dashboard lists the same steps under **Set up the workspace**. While a step is not done, a host's dashboard says what is missing and what to ask for, for example "Waiting for a Scheduler admin in your workspace to set up email." It never names an admin. On a hosted site, Benchpress support is the System Manager.
+Once a System Manager has given the first admin the **Scheduler Admin** role (Installation, step 1), the workspace needs five steps, three of them required, before hosts can take bookings. Do them first, in this order. Hosts can then do theirs. An admin's dashboard lists the same steps under **Set up the workspace**. While a step is not done, a host's dashboard says what is missing and what to ask for, for example "Waiting for a Scheduler admin in your workspace to set up email." It never names an admin. On a self-hosted site, those System Manager steps belong to your site administrator. If someone else manages the site, ask whoever holds the System Manager role there.
 
 | Step | Who | Required | What hosts see until it is done |
 | :-- | :-- | :-- | :-- |

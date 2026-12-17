@@ -115,7 +115,7 @@ show up in the inbox. Mailpit's **HTML Check** tab scores each email against com
 
 | Role | Can do |
 |---|---|
-| **System Manager** | Benchpress staff: Desk, the Google client keys and redirect addresses, the demo data reset |
+| **System Manager** | Site administrator: Desk, the Google client keys and redirect addresses, and the demo data reset |
 | **Scheduler Admin** | Everything a host can, plus Branding, Workspace settings (time zone, consent text, allowed websites), People (invite and switch off hosts), creating teams and choosing their members and managers, connecting Google once a System Manager has saved the keys, webhooks and the activity log, and every event type, booking and report on the site |
 | **Scheduler Host** | Their own profile, weekly hours and date overrides, event types, the bookings they host and their reports; connects their own calendar and mailbox. Sees (read only) the event types and per-host counts of teams they belong to |
 | **Team manager** | A host marked as manager of a team: also edits the team's name and description and its event types, and sees the team's bookings and reports. Only an admin adds or removes members or changes who is a manager |
