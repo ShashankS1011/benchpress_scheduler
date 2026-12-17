@@ -4,5 +4,8 @@
   "description": "Frappe's `bench build` runs this build script for the app (apps/frappe/esbuild/esbuild.js, run_build_command_for_apps). It builds the Vue frontend in frontend/ into benchpress_scheduler/public/frontend and www/scheduler.html and www/book.html, which are not kept in git.",
   "scripts": {
     "build": "cd frontend && yarn install --frozen-lockfile && yarn build"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

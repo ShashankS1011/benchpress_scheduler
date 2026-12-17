@@ -280,7 +280,9 @@ class TestSurface(GuestSurfaceCase):
 
 	# 4. token probes ------------------------------------------------------------------------------------
 	def test_probes_with_a_name_a_guess_a_cut_token_and_a_replayed_token_all_get_the_same_answer(self):
-		token, uid, start = self.make()
+		# the same day at 09:00: a random make() could land on new_start itself (days 23 to 25 at 10:00 when the
+		# weekend rolls them to one Monday), and a reschedule to the booked time is refused, as it should be
+		token, uid, start = self.make(start=start_in(25, 9))
 		new_start = start_in(25, 10)
 		status, payload, _ = http_call("reschedule_booking", {"token": token, "start": new_start, "idempotency_key": "t39-" + secrets.token_hex(12)})
 		self.assertEqual(status, 200, payload)

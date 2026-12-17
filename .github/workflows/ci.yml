@@ -5,6 +5,11 @@ on:
     branches: [main, develop]
   pull_request:
   workflow_dispatch:
+  # Every night on develop: a new Frappe 16 release, or a new Frappe Cloud default, can break a deploy with no
+  # change here. Frappe Cloud bench groups take new Frappe releases; catch the break before they do (frappe/insights
+  # compat-matrix.yml does the same). A red night opens or updates an issue (report-nightly below).
+  schedule:
+    - cron: "30 1 * * *"
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -58,6 +63,61 @@ jobs:
       - name: Bundle budget (guest booking and host dashboard closures)
         run: yarn check:bundle
       # sloplint (Hallmark) lives in the project's .claude/, outside this repo: it runs at the gate on the host (R-25).
+
+  # Frappe Cloud refused the deploy of 16 Dec 2026 while CI was green: CI built on the newest Node 24 (24.24.0), the
+  # bench group had 24.12.0, and Yarn refused nopt@10.0.1 (Node ^24.15.0). These two jobs run what Frappe Cloud runs,
+  # on the Node versions a bench group can have, so a deploy cannot fail where CI passed.
+  frappe-cloud-versions:
+    name: Frappe Cloud versions
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.versions.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      # The lowest Node the app declares (engines.node in package.json) and Frappe Cloud's Node for a new
+      # Version 16 bench group (frappe/press fixtures); Frappe 16.0.0 and the newest Frappe 16
+      - id: versions
+        run: |
+          pip install semantic-version
+          versions=$(python .github/helper/frappe_cloud_preflight.py matrix)
+          echo "$versions"
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+
+  frappe-cloud:
+    name: Frappe Cloud build (Node ${{ matrix.node }})
+    needs: frappe-cloud-versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ${{ fromJSON(needs.frappe-cloud-versions.outputs.versions).node }}
+    env:
+      VERSIONS: ${{ needs.frappe-cloud-versions.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ fromJSON(needs.frappe-cloud-versions.outputs.versions).python }}
+      # Frappe Cloud's Dockerfile installs this exact Node with nvm, then Yarn with `npm install -g yarn`
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install -g yarn
+      - name: Pre-build checks (frappe/agent ImageBuilder._validate)
+        run: |
+          pip install semantic-version
+          python .github/helper/frappe_cloud_preflight.py check --node "$(node -v)" \
+            --python "$(jq -r .python <<< "$VERSIONS")" \
+            $(jq -r '.frappe[] | "--frappe " + .' <<< "$VERSIONS")
+      # What `bench get-app` and `bench build` run for the app (frappe esbuild.js, run_build_command_for_apps). Yarn
+      # checks engines.node of every package in yarn.lock here, which no pre-build check reads.
+      - name: Build, as bench does
+        run: |
+          yarn install --frozen-lockfile
+          yarn build
 
   server:
     name: Server tests (Frappe ${{ matrix.frappe }})
@@ -135,6 +195,10 @@ jobs:
         env:
           CI: "Yes"
 
+      - name: Import every module
+        working-directory: /home/runner/frappe-bench/sites
+        run: ../env/bin/python "$GITHUB_WORKSPACE/benchpress_scheduler/.github/helper/import_modules.py" test_site
+
       - name: Start a background worker
         working-directory: /home/runner/frappe-bench
         # the mail tests check that a job queued after commit is run by a real worker
@@ -158,3 +222,121 @@ jobs:
             /tmp/qa-t39-report.txt
             /home/runner/frappe-bench/logs/
           if-no-files-found: ignore
+
+  # A site that runs the last release moves to this code with `bench migrate`, as a Frappe Cloud update or
+  # `bench update` does: the patches must run on real data from that release (frappe/crm migration-test.yml).
+  upgrade:
+    name: Upgrade from the last release (bench migrate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      redis-cache:
+        image: redis:7-alpine
+        ports: ["13000:6379"]
+      redis-queue:
+        image: redis:7-alpine
+        ports: ["11000:6379"]
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchpress_scheduler
+          # the release tags
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      # The releases up to 0.3.1 build only on Node 24.15 or later (jsdom 31): the newest Node 24
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-client pkg-config libmariadb-dev
+
+      - name: Set up the bench
+        run: |
+          pip install frappe-bench
+          bench init --frappe-branch version-16 --skip-redis-config-generation --skip-assets \
+            --python "$(which python)" ~/frappe-bench
+          mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL character_set_server = 'utf8mb4'"
+          mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL collation_server = 'utf8mb4_unicode_ci'"
+
+      - name: Install the last release on a site
+        working-directory: /home/runner/frappe-bench
+        run: |
+          base=$(git -C "$GITHUB_WORKSPACE/benchpress_scheduler" tag --list 'v*' --sort=-v:refname | head -1)
+          echo "::notice title=Upgrade from::$base"
+          bench set-config -g redis_cache redis://127.0.0.1:13000
+          bench set-config -g redis_queue redis://127.0.0.1:11000
+          bench set-config -g redis_socketio redis://127.0.0.1:11000
+          bench get-app benchpress_scheduler "$GITHUB_WORKSPACE/benchpress_scheduler" --branch "$base"
+          bench new-site test_site --db-host 127.0.0.1 --db-port 3306 --db-root-password root \
+            --admin-password admin --mariadb-user-host-login-scope='%'
+          bench --site test_site install-app benchpress_scheduler
+        env:
+          CI: "Yes"
+
+      - name: Move to this code and migrate
+        working-directory: /home/runner/frappe-bench
+        run: |
+          # this code over the release, as a pull of the app does; node_modules stays, as on a bench
+          rsync -a --delete --exclude .git --exclude node_modules \
+            "$GITHUB_WORKSPACE/benchpress_scheduler/" apps/benchpress_scheduler/
+          bench setup requirements --python
+          bench build --app benchpress_scheduler
+          bench --site test_site migrate
+        env:
+          CI: "Yes"
+
+      - name: Import every module
+        working-directory: /home/runner/frappe-bench/sites
+        run: ../env/bin/python "$GITHUB_WORKSPACE/benchpress_scheduler/.github/helper/import_modules.py" test_site
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-logs
+          path: /home/runner/frappe-bench/logs/
+          if-no-files-found: ignore
+
+  # A night has no reviewer: without an issue a red run goes unseen (frappe/insights compat-matrix.yml).
+  report-nightly:
+    name: Report a failed night
+    needs: [lint, frontend, frappe-cloud-versions, frappe-cloud, server, upgrade]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create nightly-ci --repo "$GITHUB_REPOSITORY" --color d73a4a --force \
+            --description "The nightly CI run failed: a deploy may fail too"
+          failed=$(gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[]
+            | select(.conclusion == "failure")
+            | "- **\(.name)** failed at `\([.steps[] | select(.conclusion == "failure") | .name][0] // "setup")`"')
+          body=$(printf 'The nightly run builds develop on the newest Frappe 16 and on the Node versions Frappe Cloud gives a bench group. If develop has not changed since the last green night, a new Frappe 16 release or Frappe Cloud default is the cause, and a bench group that updates may fail the same way.\n\n%s\n\nRun: %s' "$failed" "$RUN_URL")
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label nightly-ci --limit 1 \
+            --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Nightly CI is failing" --label nightly-ci --body "$body"
+          fi
