@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help with set-up
+    url: https://github.com/Venkateshvenki404224/benchpress_scheduler/discussions/categories/q-a
+    about: Ask in Discussions, where the answer helps the next person too.
+  - name: Idea to talk through first
+    url: https://github.com/Venkateshvenki404224/benchpress_scheduler/discussions/categories/ideas
+    about: Not sure it is a feature request yet? Start in Ideas. Ideas that get traction become issues.
+  - name: Report a security problem
+    url: https://github.com/Venkateshvenki404224/benchpress_scheduler/security/advisories/new
+    about: Report it privately. Never open a public issue for a vulnerability.
+  - name: User guide
+    url: https://github.com/Venkateshvenki404224/benchpress_scheduler/wiki
+    about: Step-by-step pages with annotated screenshots, for admins, hosts, team managers and invitees.
+  - name: Frappe Framework questions
+    url: https://discuss.frappe.io
+    about: Questions about Frappe itself (bench, Desk, deployment) go to the Frappe forum.

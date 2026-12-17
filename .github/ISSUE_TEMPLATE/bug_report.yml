@@ -1,0 +1,95 @@
+name: Bug report
+description: Something does not work the way the docs say it should.
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A few things first:
+
+        - **Security problems:** do not open an issue. [Report them privately](https://github.com/Venkateshvenki404224/benchpress_scheduler/security/advisories/new).
+        - **Questions and set-up help:** ask in [Discussions](https://github.com/Venkateshvenki404224/benchpress_scheduler/discussions).
+        - Search the [open bugs](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues?q=is%3Aissue+is%3Aopen+label%3Abug) first, and add a 👍 or your details to an existing one.
+
+        Please remove personal data, tokens and passwords from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected to see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the bug. Say which role you were signed in as.
+      placeholder: |
+        1. Sign in as a host
+        2. Open Event types and ...
+        3. Click ...
+        4. See ...
+    validations:
+      required: true
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who saw it?
+      multiple: true
+      options:
+        - Host
+        - Team manager
+        - Workspace admin (Scheduler Admin)
+        - Site administrator (System Manager)
+        - Invitee on the booking page
+        - An API or webhook caller
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Benchpress Scheduler version
+      description: From the changelog, or `bench version` on your bench.
+      placeholder: "0.3.2"
+    validations:
+      required: true
+  - type: input
+    id: frappe-version
+    attributes:
+      label: Frappe version
+      description: "`bench version`, or the version shown on your Frappe Cloud bench group."
+      placeholder: "16.62.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: hosting
+    attributes:
+      label: Where does your site run?
+      options:
+        - Frappe Cloud
+        - My own bench
+        - Docker (frappe_docker)
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device (for screen problems)
+      placeholder: Firefox 140 on Windows, Safari on iPhone
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or log
+      description: The error on screen, the browser console, or the Error Log in Desk. This is shown as code, so no backticks are needed.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed personal data, tokens and passwords from this report.
+          required: true
+        - label: This is not a security problem (those go to private reporting).
+          required: true
