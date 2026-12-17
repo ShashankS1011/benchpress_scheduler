@@ -144,7 +144,7 @@ Every section of the app has a **Watch how** button that plays its video. All el
   <tr>
     <td valign="top">
       <h4>Your own sign-in</h4>
-      Sign in, create an account, reset a password and set a password from an invitation, all on pages in your brand. Sign-in providers Frappe supports (Google, GitHub, Office 365, Keycloak and others) show their buttons there once a System Manager turns them on; a Settings screen for them is planned. Welcome, reset and sign-in-link emails use the same look as the booking emails.
+      Sign in, create an account, reset a password and set a password from an invitation, all on pages in your brand. Sign-in providers Frappe supports (Google, GitHub, Office 365, Keycloak and others) show their buttons there once a System Manager turns them on in Settings › Sign-in. Welcome, reset and sign-in-link emails use the same look as the booking emails.
     </td>
     <td valign="top">
       <h4>Built to scale</h4>
@@ -295,7 +295,7 @@ the work on the [roadmap board](https://github.com/users/Venkateshvenki404224/pr
 
 In December 2026 the whole app was audited with Cloudflare's open-source [security-audit skill](https://github.com/cloudflare/security-audit-skill): a review of every unit of code, a second independent check of each finding, and passes across units, over the lifecycle of sessions and tokens, over every entry point, the dependencies and the git history. Findings whose deciding step lies in Frappe were checked against the Frappe 16 source and tested on a running site. Every confirmed finding is fixed, each with a regression test. The exception is three low-severity limits that come from accepting bookings without verifying the booker's email address; [Cloudflare Turnstile](docs/OPERATIONS.md) mitigates them, so turn it on in production.
 
-The audit is a careful review of the code, not a guarantee. Please report a vulnerability privately to **venkateshvenki404224@gmail.com**, not in a public issue.
+The audit is a careful review of the code, not a guarantee. Please report a vulnerability privately through [GitHub's private vulnerability reporting](https://github.com/Venkateshvenki404224/benchpress_scheduler/security/advisories/new), never in a public issue.
 
 ## Contributing
 
@@ -303,7 +303,7 @@ Issues and pull requests are welcome. Every push and pull request runs [CI](.git
 
 ## Support
 
-Questions about a workspace: **venkateshvenki404224@gmail.com**. Bugs and feature requests: [GitHub issues](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues).
+Questions and help with set-up: [Discussions](https://github.com/Venkateshvenki404224/benchpress_scheduler/discussions/categories/q-a). Bugs and feature requests: [GitHub issues](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/new/choose). Security problems: [report them privately](https://github.com/Venkateshvenki404224/benchpress_scheduler/security/advisories/new).
 
 ## License
 
