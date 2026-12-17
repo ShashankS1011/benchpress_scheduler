@@ -19,55 +19,55 @@ already shipped, see the [changelog](CHANGELOG.md).
 
 We are working on these for the 1.0 release.
 
-- **Install the current release.** `main` always holds the latest release, and the release workflow moves it; work
+- **[Install the current release](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/24).** `main` always holds the latest release, and the release workflow moves it; work
   happens on `develop`. The install command in the README gives you that release, every doc names the right branch,
   and questions and security reports go to project addresses, not a personal inbox.
-- **An open project.** A contributing guide, a code of conduct, a security policy, issue forms and Discussions.
+- **[An open project](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/25).** A contributing guide, a code of conduct, a security policy, issue forms and Discussions.
   Contributions are signed off under the [Developer Certificate of Origin](https://developercertificate.org/), with
   no contributor licence agreement. Starter issues marked `good first issue` that each say which file to open first.
   A public board for this roadmap.
-- **Docs written for self-hosters.** On your own site, your site administrator (System Manager) sets things up, and
+- **[Docs written for self-hosters](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/26).** On your own site, your site administrator (System Manager) sets things up, and
   the docs say so. The "Powered by Benchpress Scheduler" line in the app follows the same switch as the emails: on by
   default, and you can turn it off. We ask you to keep it if the app is useful to you.
-- **The app in your language.** The host app and the booking pages show Frappe's translations. Anyone can translate
+- **[The app in your language](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/27).** The host app and the booking pages show Frappe's translations. Anyone can translate
   through Crowdin without opening a pull request. We launch with at least three languages besides English.
-- **Privacy requests for invitees.** An invitee can ask for a copy of their bookings, or for them to be deleted, through
+- **[Privacy requests for invitees](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/28).** An invitee can ask for a copy of their bookings, or for them to be deleted, through
   Frappe's own personal data requests, even though they have no account on your site. You can also set how long
   past bookings are kept. A privacy guide for self-hosting covers GDPR and HIPAA. It is a guide, not legal advice.
-- **Connect your AI assistant (beta).** A host can connect an AI assistant through Frappe's built-in MCP server and
+- **[Connect your AI assistant (beta)](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/29).** A host can connect an AI assistant through Frappe's built-in MCP server and
   ask it about their bookings, or have it change their own event types and hours, with the same permissions they
   have in the app. It needs Frappe 16.62 or later. Booking, moving or cancelling meetings from an assistant comes
   later.
-- **A published API with a stability promise.** An API reference and an OpenAPI file, generated from the tests on
+- **[A published API with a stability promise](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/30).** An API reference and an OpenAPI file, generated from the tests on
   every change, so they cannot drift. A written rule for which methods and webhook payloads stay stable from 1.0.
-- **Try it, then install it in one click.** A public demo site that resets every night, so you can click around before
+- **[Try it, then install it in one click](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/31).** A public demo site that resets every night, so you can click around before
   you install. A listing on the Frappe Cloud Marketplace, our first way to get a hosted site.
 
 ## Next
 
 After 1.0, roughly in this order.
 
-- **Booking pages and emails in the invitee's language.** Invitees see the booking page and get their emails in their
+- **[Booking pages and emails in the invitee's language](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/32).** Invitees see the booking page and get their emails in their
   own language, whatever language the site uses.
-- **SMS confirmations and reminders.** Text invitees through the SMS gateway your Frappe site already uses. You pay
+- **[SMS confirmations and reminders](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/33).** Text invitees through the SMS gateway your Frappe site already uses. You pay
   your gateway, not us.
-- **Integrations as plug-ins.** A Frappe app can add a calendar, video or CRM integration without forking Benchpress
+- **[Integrations as plug-ins](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/34).** A Frappe app can add a calendar, video or CRM integration without forking Benchpress
   Scheduler, with a guide on how to write one.
-- **Zoom meeting links.** Each booking gets its own Zoom link, made in the host's Zoom account.
-- **Zoho Calendar, Meeting and CRM.** The work exists, but has not been tested against a live Zoho account. It comes
+- **[Zoom meeting links](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/35).** Each booking gets its own Zoom link, made in the host's Zoom account.
+- **[Zoho Calendar, Meeting and CRM](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/36).** The work exists, but has not been tested against a live Zoho account. It comes
   back as a plug-in once it has been.
-- **Microsoft 365 and Outlook calendars, then Teams links.** Your Outlook busy times block slots, and bookings land in
+- **[Microsoft 365 and Outlook calendars, then Teams links](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/37).** Your Outlook busy times block slots, and bookings land in
   your Outlook calendar, with a Teams link if you want one. You can already sign in with Microsoft 365 and send mail
   through it, and invitees get an invitation that Outlook accepts.
-- **Automation basics.** Webhooks for requests, declines, no-shows and finished meetings. A follow-up email with a
+- **[Automation basics](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/38).** Webhooks for requests, declines, no-shows and finished meetings. A follow-up email with a
   rebook link when someone misses a meeting. Booking emails you can reword, and a thank-you email after the meeting.
-- **Routing forms.** Ask a couple of questions before the calendar, then send the visitor to the right event type, the
+- **[Routing forms](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/39).** Ask a couple of questions before the calendar, then send the visitor to the right event type, the
   right team, or a page of your own.
-- **Step-by-step setup guides.** Your own booking domain. Single sign-on with Okta, Microsoft Entra ID, Keycloak or
+- **[Step-by-step setup guides](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/40).** Your own booking domain. Single sign-on with Okta, Microsoft Entra ID, Keycloak or
   LDAP, with new sign-ins set up as hosts. Connecting bookings to n8n and Make.
-- **Personal API keys and booking sources.** Hosts make their own API keys to script their bookings. Reports show
+- **[Personal API keys and booking sources](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/41).** Hosts make their own API keys to script their bookings. Reports show
   which campaign (UTM tags) brought each booking.
-- **A better home for contributors.** A docs site built from the repo, so the docs take pull requests. Pre-commit
+- **[A better home for contributors](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/42).** A docs site built from the repo, so the docs take pull requests. Pre-commit
   checks, dependency updates and code scanning. Releases published automatically.
 
 ## Later
@@ -137,7 +137,6 @@ From the [changelog](CHANGELOG.md):
 - **Vote** with a 👍 on the issue. Please do not add "+1" comments. We sort requests by 👍, and read every one.
 - **Talk it through** in [Discussions](https://github.com/Venkateshvenki404224/benchpress_scheduler/discussions):
   ideas, questions and what you have built.
-  <!-- TODO(owner): Discussions is off today (has_discussions: false). Turn it on before this page is published. -->
 <!-- TODO: add "Follow the work on the roadmap board" with its link once the board exists (Now: An open project). -->
 - **Help build it.** Issues marked
   [`good first issue`](https://github.com/Venkateshvenki404224/benchpress_scheduler/labels/good%20first%20issue) and
