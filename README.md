@@ -299,7 +299,7 @@ The audit is a careful review of the code, not a guarantee. Please report a vuln
 
 ## Contributing
 
-Issues and pull requests are welcome. Every push and pull request runs [CI](.github/workflows/ci.yml): lint, the frontend unit tests, and the full Python test suite on a fresh Frappe v16 site. See [Development](docs/DEVELOPMENT.md) to set up a bench and run the tests locally.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says where questions, ideas and bugs go, how to pick a [good first issue](https://github.com/Venkateshvenki404224/benchpress_scheduler/labels/good%20first%20issue), and how to sign off commits (DCO). Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Every push and pull request runs [CI](.github/workflows/ci.yml): lint, the frontend unit tests, and the full Python test suite on a fresh Frappe v16 site. See [Development](docs/DEVELOPMENT.md) to set up a bench and run the tests locally.
 
 ## Support
 
