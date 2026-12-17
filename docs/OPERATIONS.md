@@ -71,7 +71,7 @@ it: every booking is made in a fresh transaction after the host lock is taken, a
 3. Get the new code, one of:
    - `bench update --apps benchpress_scheduler` (pulls, migrates every site and restarts), or
    - by hand: `bench get-app https://github.com/Venkateshvenki404224/benchpress_scheduler --branch main --overwrite`
-     (or a release tag, for example `--branch v0.3.1`), then `bench --site your-site.example.com migrate`.
+     (or a release tag, for example `--branch v0.3.2`), then `bench --site your-site.example.com migrate`.
 4. Restart: `bench restart` (supervisor or systemd), so the web and worker processes load the new code.
 5. Check: `bench version` shows the new version, the Health panel is "All good", and a test booking arrives.
 

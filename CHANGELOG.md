@@ -4,9 +4,12 @@ All notable changes to Benchpress Scheduler are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.2] - 2026-12-17
 
-Every Frappe 16 runs the app, from 16.0.0 to the latest version-16, and its frontend builds on every Node 24.
+Every Frappe 16 runs the app, from 16.0.0 to the latest version-16, and its frontend builds on every Node 24, so it
+installs and updates on a Frappe Cloud bench group that has not updated Frappe or Node. CI now builds every change
+the way Frappe Cloud does. No new patches: migrate as usual, and run `bench build --app benchpress_scheduler` after a
+pull by hand.
 
 ### Fixed
 
@@ -508,6 +511,7 @@ First public release.
 - Integrations: Google Calendar, Meet and Gmail; Zoho CRM, Calendar and Meeting; Jitsi; signed webhooks; an
   activity log.
 
+[0.3.2]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Venkateshvenki404224/benchpress_scheduler/compare/v0.2.0...v0.2.1
