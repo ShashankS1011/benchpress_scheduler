@@ -80,6 +80,17 @@ build (`package.json` at the app root: `yarn install` and `yarn build` in `front
 bench already has; after a `git pull` by hand, run `bench build --app benchpress_scheduler`. `migrate` runs the app's patches (listed in
 `benchpress_scheduler/patches.txt`) and adds any missing database index; it is safe to run twice.
 
+### On Frappe Cloud
+
+The bench group's dependencies (Bench Group › Config › Dependencies) must meet the app's: Python 3.14, Node 24.0
+or later, and any Frappe 16. CI builds every change the way Frappe Cloud does, on Node 24.0.0 and on Frappe Cloud's
+Node for a new Version 16 bench group, so a commit with a green CI builds there.
+
+If a deploy fails with **Incompatible Node version**, Frappe Cloud refuses the next update while both the Node
+version and the apps stay the same ("The previous build failed because of an incompatible Node version"). Update the
+app to a commit with a green CI and deploy: a changed app lifts the block. Changing the Node version also lifts it,
+but is not needed for this app on any Node 24.
+
 ## Uninstalling
 
 `bench --site your-site.example.com uninstall-app benchpress_scheduler` removes every booking, event type,

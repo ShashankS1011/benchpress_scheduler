@@ -25,6 +25,35 @@
 
 5. Before you change a screen, a component or an email, read [UI standards](UI-STANDARDS.md): every rule with its source link, the check that enforces it, and how to add a component.
 
+## CI, and what Frappe Cloud checks
+
+CI (`.github/workflows/ci.yml`) runs on every pull request, on each push to `main` and `develop`, and every night on `develop`:
+
+| Job | What it proves |
+| :-- | :-- |
+| Lint, Frontend | Python errors (Ruff); type check, unit tests, UI kit, design and bundle checks, on the newest Node 24 |
+| Frappe Cloud build (Node …) | Frappe Cloud's own pre-build checks pass, and the build bench runs succeeds, on the **lowest Node the app declares** and on **Frappe Cloud's Node for a new Version 16 bench group** |
+| Server tests (Frappe v16.0.0, version-16) | The app installs and its tests pass on the first and the newest Frappe 16; every module imports |
+| Upgrade from the last release | A site on the last release tag moves to this code with `bench build` and `bench migrate`, as a Frappe Cloud update does |
+| Report a failed night | A red night opens or updates an issue labelled `nightly-ci` |
+
+Frappe Cloud checks an app before it builds the bench image ([frappe/agent `builder.py`](https://github.com/frappe/agent/blob/master/agent/builder.py), `ImageBuilder._validate`): the bench's Python against `requires-python`, the bench's Node against `engines.node` of every `package.json` at the root and one folder down, and the bench's Frappe against `[tool.bench.frappe-dependencies]`. Then the build runs `yarn install --frozen-lockfile` and `yarn build` at the app root, and Yarn refuses any package in `frontend/yarn.lock` whose own `engines.node` leaves out the bench's Node. CI used to build on the newest Node 24 only, so a dependency that needs a later 24 passed CI and failed on a bench group with an earlier one (16 Dec 2026: `nopt@10.0.1` needs 24.15, the bench group had 24.12.0).
+
+So:
+
+- `engines.node` in `package.json` and `frontend/package.json` is one lower bound, the same in both (`>=24.0.0`, Frappe 16's own). CI builds on exactly that Node, and Frappe Cloud refuses a bench with less, with a clear message.
+- Before you add or upgrade a frontend package, check its `engines.node` (`yarn info <package> engines`). If it needs a later Node than the floor, pin an older version (as `resolutions` does for `nopt`), or raise the floor in both `package.json` files on purpose and say so in the changelog: Frappe Cloud bench groups on an older Node stop building.
+- Raising the Frappe range in `pyproject.toml` (and `hooks.py`) means a bench group on an older Frappe refuses the update. The preflight checks 16.0.0 on purpose; change it only together with the README's compatibility table.
+
+Run the same checks on your machine before you push:
+
+```sh
+pip install semantic-version
+python .github/helper/frappe_cloud_preflight.py matrix                  # the versions CI uses
+python .github/helper/frappe_cloud_preflight.py check --node 24.12.0 --python 3.14 --frappe 16.0.0
+npx -p node@24.0.0 -p yarn@1 yarn build                                 # at the app root, on a clean frontend/node_modules
+```
+
 ## Architecture
 
 -   [Frappe Framework](https://github.com/frappe/frappe) v16 for users, roles, permissions, email and background jobs. No ERPNext needed.

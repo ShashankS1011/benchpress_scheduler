@@ -26,6 +26,21 @@ Every Frappe 16 runs the app, from 16.0.0 to the latest version-16, and its fron
   before 24.15, and Yarn stopped the build: Frappe Cloud said "incompatible Node version". `jsdom` is now 29 and
   `nopt` 9 (`resolutions`); the tests get `CSS.escape` from `src/test-setup.ts` where jsdom 29 has none.
 
+### Added
+
+- **CI builds the app the way Frappe Cloud does, before a deploy can.** A new job runs Frappe Cloud's own pre-build
+  checks (ported from frappe/agent: Python, `engines.node`, `[tool.bench.frappe-dependencies]`, Python syntax) and the
+  build bench runs (`yarn install --frozen-lockfile`, `yarn build`) on the lowest Node the app declares and on Frappe
+  Cloud's Node for a new Version 16 bench group. CI had built only on the newest Node 24, so the `nopt` failure above
+  passed CI and stopped the Frappe Cloud deploy. Run it locally with `.github/helper/frappe_cloud_preflight.py`
+  ([Development › CI](docs/DEVELOPMENT.md#ci-and-what-frappe-cloud-checks)).
+- **CI upgrades a site from the last release** to the change with `bench build` and `bench migrate`, as a Frappe Cloud
+  update does, so a patch that fails on real data fails in CI (frappe/crm's migration test).
+- **CI imports every module on Frappe 16.0.0 and on the newest 16**, and after the upgrade: a Frappe API an older 16
+  lacks fails there, not on a site (frappe/insights' compatibility matrix).
+- **CI runs every night on `develop`**, against the newest Frappe 16 and Frappe Cloud's current Node, and opens or
+  updates an issue labelled `nightly-ci` when it fails.
+
 ### Security
 
 These hold on every Frappe 16; on a recent one Frappe already did most of them.
@@ -45,6 +60,9 @@ These hold on every Frappe 16; on a recent one Frappe already did most of them.
 
 ### Changed
 
+- **`engines.node` is `>=24.0.0`** in `package.json` and `frontend/package.json` (Frappe 16's own floor). It said
+  `>=20.19.0`, which let Frappe Cloud's pre-build check pass a Node the build then refuses (`jsdom` 29 refuses 22.0 to
+  22.12), and no Frappe 16 bench runs a Node before 24.
 - A failure after a good Google token answer (saving the new token) is a retry on every Frappe 16; an older Frappe
   let it through as an error.
 - Before Frappe 16.50, Frappe's own account emails keep Frappe's standard frame around the Scheduler content:
