@@ -59,6 +59,7 @@ SPEC = [
 	("integrations", "get_cards", ("GET",), "HA", "", {}),
 	("integrations", "get_location_options", ("GET",), "HA", "", {}),
 	("integrations", "save_google_client", ("POST",), "SM", "client_id: str, client_secret: str", {"client_id": "FAKE-CLIENT-ID", "client_secret": "FAKE-CLIENT-SECRET"}),
+	("integrations", "use_sign_in_google_client", ("POST",), "SM", "", {}),
 	("integrations", "begin_oauth", ("POST",), "HA", "provider: str, scope: str", {"provider": "google", "scope": "host"}),
 	("integrations", "test_connection", ("POST",), "HA", "provider: str, scope: str", {"provider": "google", "scope": "host"}),
 	("integrations", "disconnect", ("POST",), "HA", "provider: str, scope: str", {"provider": "google", "scope": "host"}),
