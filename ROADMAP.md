@@ -137,7 +137,8 @@ From the [changelog](CHANGELOG.md):
 - **Vote** with a 👍 on the issue. Please do not add "+1" comments. We sort requests by 👍, and read every one.
 - **Talk it through** in [Discussions](https://github.com/Venkateshvenki404224/benchpress_scheduler/discussions):
   ideas, questions and what you have built.
-<!-- TODO: add "Follow the work on the roadmap board" with its link once the board exists (Now: An open project). -->
+- **Follow the work** on the [roadmap board](https://github.com/users/Venkateshvenki404224/projects/6): every item,
+  its status (Now, Next, Later, Shipped, Not planned), theme, area and size.
 - **Help build it.** Issues marked
   [`good first issue`](https://github.com/Venkateshvenki404224/benchpress_scheduler/labels/good%20first%20issue) and
   [`help wanted`](https://github.com/Venkateshvenki404224/benchpress_scheduler/labels/help%20wanted) are ready to pick

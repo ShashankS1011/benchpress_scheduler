@@ -287,8 +287,9 @@ invitees, a published API, a public demo and a Frappe Cloud Marketplace listing.
 invitee's language, SMS reminders, Zoom, Outlook and Teams, and routing forms. Payments and workflows come later.
 Benchpress Scheduler stays fully open: no feature will move to a closed or paid edition.
 
-The [roadmap](ROADMAP.md) has the full list, what we will not build and why, and how to ask for a feature. Vote with
-a 👍 on the [issues](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues) you want most.
+The [roadmap](ROADMAP.md) has the full list, what we will not build and why, and how to ask for a feature. Follow
+the work on the [roadmap board](https://github.com/users/Venkateshvenki404224/projects/6), and vote with a 👍 on the
+[issues](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap) you want most.
 
 ## Security
 
