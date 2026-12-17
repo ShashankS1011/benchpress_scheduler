@@ -13,7 +13,7 @@
 
     Then open `http://scheduler.localhost:8000/login`, sign in as Administrator and go to `/scheduler`. The app does not need Frappe's setup wizard; Desk offers it to Administrator, and you can skip it.
 
-3. Change the frontend: in `apps/benchpress_scheduler/frontend` run `yarn` once, then `yarn build` after each change. It rebuilds `benchpress_scheduler/public/frontend`, `www/scheduler.html` (the host shell) and `www/book.html` (the guest shell). Commit the build output. The Vite dev server (`yarn dev`) is not wired to Frappe in this setup (no API proxy), so check changes through the bench at port 8000.
+3. Change the frontend: in `apps/benchpress_scheduler/frontend` run `yarn` once, then `yarn build` after each change. It rebuilds `benchpress_scheduler/public/frontend`, `www/scheduler.html` (the host shell) and `www/book.html` (the guest shell). Do not commit the build output: git ignores it, and `bench get-app`, `bench update` and `bench build` build it on every bench. The Vite dev server (`yarn dev`) is not wired to Frappe in this setup (no API proxy), so check changes through the bench at port 8000.
 4. Run the tests on a test site, not on a site with real bookings:
 
     ```sh
@@ -24,6 +24,18 @@
     Frontend unit tests: `yarn test` in `frontend`.
 
 5. Before you change a screen, a component or an email, read [UI standards](UI-STANDARDS.md): every rule with its source link, the check that enforces it, and how to add a component.
+
+## Branches and releases
+
+- **`main` holds the latest release.** `bench get-app ... --branch main` installs it, and a Frappe Cloud bench group
+  that follows `main` gets each release and nothing in between.
+- **`develop` is where work lands.** Branch from `develop` and open pull requests against it. It is the default branch
+  on GitHub.
+- **A release** is a `release/x.y.z` branch with the version bump and the changelog, merged into `develop`, then tagged
+  `vX.Y.Z` on that merge commit. Pushing the tag runs [Move main to the release](../.github/workflows/release-main.yml),
+  which fast-forwards `main` to the tag. It never rewrites `main`: if a fast-forward is impossible it stops with an
+  error. To move `main` to an existing tag, run the workflow by hand from the Actions tab.
+- To install one exact release, use its tag: `--branch v0.3.2`.
 
 ## CI, and what Frappe Cloud checks
 

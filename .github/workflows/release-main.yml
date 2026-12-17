@@ -1,0 +1,51 @@
+# Branch policy (ROADMAP.md, docs/DEVELOPMENT.md): `main` holds the latest release, `develop` is where work lands.
+# When a release tag (vX.Y.Z) is pushed, this moves `main` to it. It only fast-forwards: if `main` is not an ancestor
+# of the tag, it stops and never rewrites `main`. Run it by hand (Actions > Move main to the release) to move `main`
+# to a tag that already exists.
+name: Move main to the release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to move main to, for example v0.3.2"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  move-main:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fast-forward main to the tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag (vX.Y.Z). Pre-releases do not move main."
+            exit 1
+          fi
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG" "refs/heads/main:refs/remotes/origin/main"
+          sha=$(git rev-parse "$TAG^{commit}")
+          if [ "$(git rev-parse origin/main)" = "$sha" ]; then
+            echo "main is already at $TAG."
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor origin/main "$sha"; then
+            echo "::error::main is not an ancestor of $TAG, so a fast-forward is impossible. main was not changed."
+            exit 1
+          fi
+          git push origin "$sha:refs/heads/main"
+          echo "main moved to $TAG ($sha)."
