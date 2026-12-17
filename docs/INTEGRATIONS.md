@@ -4,8 +4,8 @@ Benchpress Scheduler talks to Google (Calendar, Meet, Gmail sending). The adapte
 documented responses (recorded fixtures and a mock server). Until you add keys, the Google cards on the Integrations
 page say "Not configured", and the demo uses credential-free options only (Jitsi or a custom link, and webhooks).
 
-Who does what: a System Manager (Benchpress staff) saves the client id and secret once per workspace (Integrations page, Google
-card). Each host then presses "Connect" on their own card. Secrets are stored in Password fields and never shown again.
+Who does what: the site administrator (a user with the System Manager role) saves the client ID and secret once per workspace
+(Integrations page, Google card). Each host then presses "Connect" on their own card. Secrets are stored in Password fields and never shown again.
 The server enforces this: saving Google keys as a Scheduler Admin is refused ("You do not have access to this."),
 and only a System Manager sees the client id and the redirect addresses on the cards.
 
