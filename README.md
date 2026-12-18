@@ -269,6 +269,8 @@ For round robin team meetings, an admin can add **assignment rules** (Settings â
 
 More detail: [Assignment rules](docs/ASSIGNMENT-RULES.md).
 
+A small **"Powered by Benchpress Scheduler"** credit shows on booking pages, embeds, sign-in pages, inside the app and in emails. It is on by default and follows the **Show Powered by on booking pages** switch in **Scheduler Settings** in Desk (at `/app/scheduler-settings`), so a self-hosted workspace can turn it off there. There is no switch inside the Benchpress app yet. If you can, please keep it on: it helps other teams find the project.
+
 ## Integrations
 
 | Integration | Needs keys | Status |
