@@ -62,6 +62,9 @@ git commit -s -m "Fix the time zone on the reschedule page"
 It adds `Signed-off-by: Your Name <you@example.com>` with the name and email of your git config. To sign off commits
 you already made on your branch: `git rebase --signoff develop`, then push with `--force-with-lease`.
 
+The **DCO** check on your pull request fails when a commit has no sign-off, and lists those commits. Merge commits
+don't need one.
+
 ## Open the pull request
 
 The template asks for what changed, why, and how you tested it. Then:

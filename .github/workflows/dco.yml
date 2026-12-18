@@ -1,0 +1,42 @@
+# Every commit of a pull request is signed off under the Developer Certificate of Origin: see the DCO section of
+# CONTRIBUTING.md and .github/helper/dco.sh.
+#
+# pull_request_target runs this file and the script as they are on the default branch, so a pull request cannot
+# change the check that judges it, and a first-time contributor's pushes re-run it without a maintainer's approval. It
+# is safe because no code from the pull request runs: its commits are fetched as data and only their messages are read.
+# The repository's Actions policy must name this file, as it does ui-evidence.yml, or GitHub does not run it.
+name: DCO
+
+on:
+  pull_request_target:
+    # edited: a new base branch changes which commits belong to the pull request.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dco-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  dco:
+    name: DCO
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4  # the default branch, for the script; never check out the pull request here
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the base branch and the pull request's commits
+        # The pull request's head by sha: GitHub serves it from this repository, forks included. The base branch as it
+        # is now, so commits merged into it since the pull request opened are not counted.
+        run: |
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          git fetch --no-tags origin "$HEAD_SHA"
+      - name: Check every commit is signed off
+        run: bash .github/helper/dco.sh check "origin/$BASE_REF" "$HEAD_SHA" "$BASE_REF"
