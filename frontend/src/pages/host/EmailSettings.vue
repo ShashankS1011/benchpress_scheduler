@@ -469,7 +469,7 @@ const passwordHelp = computed(() =>
 
         <!-- A Scheduler admin: who sets it up and what to ask for -->
         <p v-if="!data.can_edit && data.state === 'not_set_up'" class="text-sm text-ink-2" data-testid="email-ask">
-          {{ __('Benchpress support sets up the sending account. Ask them to add one in Settings, Email, and tell them the address mail should come from.') }}
+          {{ __('Your site administrator sets up the sending account. Ask them to add one in Settings, Email, and tell them the address mail should come from.') }}
         </p>
 
         <UiForm v-if="editable" :errors="fieldErrors" :summary="false" class="grid gap-6" autocomplete="off" data-testid="email-form" @submit="save">

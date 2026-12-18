@@ -51,7 +51,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   // What only Desk offered before (owner, 12 Dec 2026: "move it, and only System Managers"): the bot check, the Jitsi
   // server, the request expiry and who is a Scheduler Admin.
   {
-    label: 'Benchpress staff',
+    label: 'Site administration',
     admin: true,
     staff: true,
     sections: [

@@ -60,7 +60,7 @@ def _site_ways(exclude_provider: str | None = None) -> int:
 def _refuse(way: str):
 	frappe.throw(
 		_(
-			"{0} is the only way in now. Turn on another way first: with every way off, nobody can sign in, Benchpress staff included."
+			"{0} is the only way in now. Turn on another way first: with every way off, nobody can sign in, site administrators included."
 		).format(way),
 		exc=LastWayInError,
 		title=_("Not saved"),

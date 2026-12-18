@@ -7,7 +7,7 @@
 // host's email and failed-mail notices (testids email-banner and mail-failed-banner stay on the outer element).
 // An admin: the email notice is left out while the "Set up the workspace" block shows the email step (`setupEmail`);
 // otherwise Benchpress staff (System Manager, Administrator) get "Set up email" (Settings > Email; owner, 12 Dec 2026:
-// no Desk link anywhere), and a Scheduler Admin is told to write to their Benchpress contact. Admins also see background jobs off,
+// no Desk link anywhere), and a Scheduler Admin is told to write to their site administrator. Admins also see background jobs off,
 // paused or not running (workers down; "whoever runs the server"": a server operator, not a workspace admin), other hosts' calendars, all failed
 // booking emails. A demo site captures mail on purpose, so there the demo note replaces the email notice.
 // Each notice: an icon, a bold first line, one or two lines, at most one action; the meaning is in the words.
@@ -149,7 +149,7 @@ const failedLine = computed(() =>
         <p>
           {{ __('Confirmations and reminders cannot be sent until an outgoing email account is added.') }}
           <template v-if="staff">{{ ' ' }}{{ __('Set it up in Settings, Email; the waiting emails go out once it works.') }}</template>
-          <template v-else>{{ ' ' }}{{ __('Write to your Benchpress contact; the waiting emails go out once it works.') }}</template>
+          <template v-else>{{ ' ' }}{{ __('Write to your site administrator; the waiting emails go out once it works.') }}</template>
         </p>
       </div>
       <UiButton v-if="staff" :to="emailSettings" size="sm" :label="__('Set up email')" data-testid="email-banner-open" />

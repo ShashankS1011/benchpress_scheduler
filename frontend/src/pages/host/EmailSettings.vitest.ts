@@ -174,7 +174,7 @@ describe('Settings > Email', () => {
     expect(get).toHaveBeenCalledWith('host.get_setup_state')
     expect(wrapper.find('[data-testid=email-form]').exists()).toBe(false)
     expect(wrapper.find('[data-testid=email-test]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid=email-ask]').text()).toContain('Benchpress support sets up the sending account')
+    expect(wrapper.get('[data-testid=email-ask]').text()).toContain('Your site administrator sets up the sending account')
   })
 
   it('a Scheduler admin with email working sees the account name from the setup checklist', async () => {

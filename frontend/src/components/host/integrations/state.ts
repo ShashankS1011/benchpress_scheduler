@@ -119,7 +119,7 @@ export function plainLine(card: Card): string {
 
 // Admin first (ux spec 44 sections 3.5 and 3.6; plan 40 D-06, D-30). No sentence here names a person: "who" is a role.
 /** The Google card of a Scheduler Admin who is not a System Manager, keys missing. */
-export const ADMIN_KEYS_NOTE = 'A System Manager adds these keys (Benchpress support on a hosted site). Until then hosts see Not configured.'
+export const ADMIN_KEYS_NOTE = 'A System Manager (your site administrator) adds these keys. Until then hosts see Not configured.'
 /** The same card when "Sign in with Google" already has a client a System Manager can reuse (#45). */
 export const SIGN_IN_KEYS_NOTE = 'Google sign-in on this site already has keys. A System Manager can use them here too.'
 /** A System Manager's card in that case. */

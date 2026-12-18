@@ -90,7 +90,7 @@ export function joinWords(words: string[]): string {
 }
 
 export function refusalText(way: string): string {
-  return __('{0} is the only way in now. Turn on another way first: with every way off, nobody can sign in, Benchpress staff included.', [way])
+  return __('{0} is the only way in now. Turn on another way first: with every way off, nobody can sign in, site administrators included.', [way])
 }
 
 export function raceText(way: string): string {
@@ -99,7 +99,7 @@ export function raceText(way: string): string {
 
 export function passwordOffText(ways: string[]): string {
   return __(
-    'People then sign in with {0} only, Benchpress staff included. Check first that your own account gets in: copy the sign-in address, open it in a private window and try it.',
+    'People then sign in with {0} only, site administrators included. Check first that your own account gets in: copy the sign-in address, open it in a private window and try it.',
     [joinWords(ways)],
   )
 }

@@ -14,6 +14,10 @@ All notable changes to Benchpress Scheduler are listed here. The format follows
   dialog). The server copies the client, so its secret never reaches the browser. The dialog lists what Google Cloud
   still needs: the redirect addresses registered on that client, and the Calendar and Gmail APIs turned on. A
   Scheduler Admin reads that the keys exist and that a System Manager can use them.
+- **Screens name your site administrator, not "Benchpress staff" (#46).** On a site you host yourself nobody from
+  Benchpress is involved, so the setup card, the Google keys request, the Email page, the dashboard email
+  warning, the health panel, the System page and the sign-in warnings now say "System Manager (your site administrator)" or "your site administrator". The Settings
+  group for System Managers is now called **Site administration**.
 
 ## [0.3.2] - 2026-12-17
 

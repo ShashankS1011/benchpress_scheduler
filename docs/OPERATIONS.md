@@ -28,7 +28,7 @@ it: every booking is made in a fresh transaction after the host lock is taken, a
 - **Health panel** (host app, Integrations, admins only). Five checks: outgoing email, background jobs (the
   scheduler), booking emails that failed in the last 7 days or have waited more than an hour, hosts who must connect
   their calendar again, and the address used in emailed links (`host_name`). A Scheduler Admin reads that last
-  warning in plain words ("Ask your Benchpress contact to set the site's web address"); a System Manager also sees
+  warning in plain words ("Ask your site administrator to set the site's web address"); a System Manager also sees
   the setting name and the command. The same data is in `benchpress_scheduler.api.admin.get_health`: `email_ready`,
   `scheduler_enabled`, `scheduler_paused`, `mail_failed_7d`, `mail_waiting`, `calendars_to_reconnect`, `queued_jobs`,
   `failed_jobs_24h`, `host_name_set`, `link_base_url`.
