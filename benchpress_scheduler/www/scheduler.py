@@ -9,6 +9,7 @@ from urllib.parse import quote
 import frappe
 
 from benchpress_scheduler.api._common import ADMIN_ROLES, SCHEDULER_ROLES
+from benchpress_scheduler.auth_pages import _show_powered_by
 from benchpress_scheduler.branding import get_public_branding
 from benchpress_scheduler.security.headers import page_nonce
 
@@ -114,6 +115,7 @@ def get_context(context):
 		"demo_mode": demo,
 		"demo_allowed": demo_allowed(user, user_roles),
 		"site_name": site_name,
+		"show_powered_by": _show_powered_by(),
 		"lang": lang,
 	}
 	context.boot = {"sched_boot": sched_boot, "csrf_token": frappe.sessions.get_csrf_token()}
