@@ -1,11 +1,12 @@
-# A pull request that changes a screen, a page or an email shows it: a "Before and after" section in its description
-# with a screenshot before and one after (or a short video). The rule is in CONTRIBUTING.md and the pull request
-# template, as Frappe CRM asks for "before and after screenshots" on every UI change (its AGENTS.md). The check
-# re-runs when the description or the labels change. The logic and its self-test: .github/helper/ui_evidence.py.
+# A pull request that changes a screen, a page or an email shows it: see CONTRIBUTING.md and .github/helper/ui_evidence.py.
+#
+# pull_request_target runs this file and the script as they are on the base branch, so a pull request cannot change
+# the check that judges it, and a first-time contributor's edits re-run it without a maintainer's approval. It is safe
+# because no code from the pull request runs: the description and the file list are only read through the API.
 name: UI before and after
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
 
 permissions:
@@ -22,15 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4  # the base branch; never check out the pull request here
         with:
-          # the base branch's copy of the script: a pull request cannot change the check it is judged by
-          ref: ${{ github.event.pull_request.base.sha }}
-      - name: The pull request that adds the check
-        if: hashFiles('.github/helper/ui_evidence.py') == ''
-        uses: actions/checkout@v4
-      - name: Self-test
-        run: python3 .github/helper/ui_evidence.py selftest
+          persist-credentials: false
       - name: Check the description
         env:
           GH_TOKEN: ${{ github.token }}
