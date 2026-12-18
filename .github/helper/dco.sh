@@ -44,7 +44,7 @@ check() {
 		"See the DCO section of CONTRIBUTING.md.")
 	echo "::error title=DCO::No Signed-off-by line: $bad of $total commits"
 	# The runner reads "::command::" and "##[command]" in any log line; stop it while the subjects are printed.
-	token=$(LC_ALL=C tr -dc 'a-f0-9' </dev/urandom | head -c 32 || true)
+	token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 	echo "::stop-commands::$token"
 	printf 'No Signed-off-by line:\n%s' "$list"
 	echo "::$token::"
@@ -60,8 +60,9 @@ check() {
 selftest() {
 	local repo rc
 	repo=$(mktemp -d)
-	# The cases run in a subshell with set -e on and nothing around it that turns set -e off, so a setup command that
-	# fails ends the self-test; a case that fails is counted and the self-test goes on to the next one.
+	# Not `( ... ) || rc=$?`: bash ignores set -e inside a subshell on the left of ||, so a failing setup command or
+	# case would pass. With set +e outside, set -e works inside: a failing setup command ends the self-test, and a case
+	# that fails is counted by fail() and the self-test goes on to the next one.
 	set +e
 	(
 		set -e
@@ -73,7 +74,7 @@ selftest() {
 		cd "$repo"
 		git init -q -b develop
 		commit() { git commit -q --allow-empty "$@"; }
-		bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+		fail() { echo "FAIL $*"; fails=$((fails + 1)); }
 		commit -m 'base'
 
 		expect() {  # expect pass|fail <name> <head> [text the output must hold]... [!text it must not hold]...
@@ -81,13 +82,13 @@ selftest() {
 			shift 3
 			out=$(check develop "$head" develop 2>&1) || got=fail
 			if [ "$got" != "$want" ]; then
-				bad "$name: expected $want, got $got"$'\n'"$out"
+				fail "$name: expected $want, got $got"$'\n'"$out"
 				return 0
 			fi
 			for needle in "$@"; do
 				case $needle in
-				!*) if grep -qF -- "${needle#!}" <<<"$out"; then bad "$name: has '${needle#!}'"; return 0; fi ;;
-				*) if ! grep -qF -- "$needle" <<<"$out"; then bad "$name: lacks '$needle'"; return 0; fi ;;
+				!*) if grep -qF -- "${needle#!}" <<<"$out"; then fail "$name: has '${needle#!}'"; return 0; fi ;;
+				*) if ! grep -qF -- "$needle" <<<"$out"; then fail "$name: lacks '$needle'"; return 0; fi ;;
 				esac
 			done
 			echo "ok   $name"
@@ -110,12 +111,12 @@ Signed-off-by: Bob <bob@example.com>'
 		expect fail 'one unsigned commit fails' mixed 'No Signed-off-by line: 1 of 5 commits' 'Forgot the sign-off' \
 			'!Signed again' 'git rebase --signoff develop' 'git push --force-with-lease'
 
-		git switch -q -c bad develop
+		git switch -q -c malformed develop
 		commit -m 'No email' -m 'Signed-off-by: Ada Lovelace'
 		commit -m 'Not a trailer' -m 'Signed-off-by: Ada Lovelace <ada@example.com>' -m 'More text after it.'
 		commit -m 'Empty name' -m 'Signed-off-by: <ada@example.com>'
 		commit -m 'lowercase key' -m 'signed-off-by: Ada Lovelace <ada@example.com>'
-		expect fail 'malformed sign-offs fail' bad '3 of 4 commits' 'No email' 'Not a trailer' 'Empty name' \
+		expect fail 'malformed sign-offs fail' malformed '3 of 4 commits' 'No email' 'Not a trailer' 'Empty name' \
 			'!lowercase key'
 
 		git switch -q -c spoof develop
@@ -125,12 +126,12 @@ Signed-off-by: Bob <bob@example.com>'
 		out=$(check develop spoof develop 2>&1 || true)
 		token=$(sed -n 's/^::stop-commands::\(.*\)$/\1/p' <<<"$out")
 		if [ ${#token} -lt 32 ]; then
-			bad 'subjects are not printed between ::stop-commands:: and a random token'
+			fail 'subjects are not printed between ::stop-commands:: and a random token'
 		elif grep -q $'\r' <<<"$out"; then
-			bad 'a carriage return reaches the output'
+			fail 'a carriage return reaches the output'
 		elif sed "/^::stop-commands::/,/^::$token::\$/d" <<<"$out" | grep -E '^[[:space:]]*::|##\[' |
 			grep -vq '^::error title=DCO::'; then
-			bad 'a subject is printed where the runner reads commands'
+			fail 'a subject is printed where the runner reads commands'
 		else
 			echo 'ok   subjects are never read as workflow commands'
 		fi
@@ -143,7 +144,7 @@ Signed-off-by: Bob <bob@example.com>'
 		if grep -qF 'git rebase --signoff main' <<<"$out"; then
 			echo 'ok   the fix names the base branch'
 		else
-			bad 'the fix does not name the base branch'
+			fail 'the fix does not name the base branch'
 		fi
 		[ "$fails" -eq 0 ]
 	)
