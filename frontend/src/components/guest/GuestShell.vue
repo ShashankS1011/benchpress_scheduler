@@ -189,8 +189,8 @@ onBeforeUnmount(() => {
       :class="measure"
     >
       <UiLink v-if="privacy" :href="privacy" external standalone tone="muted" class="min-h-11">{{ __('Privacy') }}</UiLink>
-      <p class="py-3"><ProductCredit /></p>
+      <ProductCredit class="py-3" />
     </footer>
-    <p v-else class="px-4 pb-3 text-center text-xs text-ink-2"><ProductCredit /></p>
+    <ProductCredit v-else class="px-4 pb-3 text-center text-xs text-ink-2" />
   </div>
 </template>
