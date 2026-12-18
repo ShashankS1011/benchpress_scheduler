@@ -52,7 +52,7 @@ describe('Health panel', () => {
     expect(ok(w, 'links')).toBe('0')
     const text = w.get('[data-testid=health-links]').text()
     expect(text).toContain('Links in emails point to http://scheduler.example.com:8000.')
-    expect(text).toContain("Ask your Benchpress contact to set the site's web address.")
+    expect(text).toContain("Ask your site administrator to set the site's web address.")
     expect(text).not.toMatch(/host_name|bench|set-config/)
   })
 
@@ -63,7 +63,7 @@ describe('Health panel', () => {
     const text = w.get('[data-testid=health-links]').text()
     expect(text).toContain('Links in emails use http://scheduler.example.com:8000 because the site has no host_name')
     expect(text).toContain('bench --site your-site set-config host_name https://book.example.com')
-    expect(text).not.toContain('Benchpress contact')
+    expect(text).not.toContain('Ask your site administrator')
   })
 
   it('background jobs that are switched on but paused are a problem, not running', async () => {

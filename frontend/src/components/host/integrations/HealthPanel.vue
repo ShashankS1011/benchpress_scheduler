@@ -62,7 +62,7 @@ const checks = computed<Check[]>(() => {
           ? ''
           : staff
             ? __('No confirmation or reminder can be sent. Set up the outgoing email account in Settings, Email; the waiting emails go out once it works.')
-            : __('No confirmation or reminder can be sent. Write to your Benchpress contact; the waiting emails go out once it works.'),
+            : __('No confirmation or reminder can be sent. Write to your site administrator; the waiting emails go out once it works.'),
     },
     {
       key: 'scheduler',
@@ -119,7 +119,7 @@ const checks = computed<Check[]>(() => {
         h.host_name_set === false
           ? staff
             ? __('Booking, reschedule and cancel links in emails start with this address. Ask whoever runs the server to set host_name to the address people open, for example: bench --site your-site set-config host_name https://book.example.com')
-            : __("Ask your Benchpress contact to set the site's web address.")
+            : __("Ask your site administrator to set the site's web address.")
           : '',
     },
   ]
