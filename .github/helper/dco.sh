@@ -2,7 +2,7 @@
 # Every commit of a pull request is signed off under the Developer Certificate of Origin: see the DCO section of
 # CONTRIBUTING.md and .github/workflows/dco.yml.
 #
-#   dco.sh check <base> <head> [base branch]   fail when a commit in base..head, merges skipped, has no sign-off
+#   dco.sh check <base> <head> <base branch>   fail when a commit in base..head, merges skipped, has no sign-off
 #   dco.sh selftest                            run check on a scratch repository
 #
 # Only git and the shell. Commit messages are only read: nothing from the pull request runs.
@@ -16,7 +16,7 @@ signed_off() {
 }
 
 check() {
-	local base=$1 head=$2 branch=${3:-develop} total=0 bad=0 list='' shas sha
+	local base=$1 head=$2 branch=$3 total=0 bad=0 list='' shas sha token fix
 	# A separate assignment, so a commit git cannot find fails the check instead of passing with no commits.
 	shas=$(git rev-list --no-merges --reverse "$head" "^$base") || {
 		echo "::error title=DCO::git cannot list the commits between $base and $head"
@@ -26,38 +26,46 @@ check() {
 		total=$((total + 1))
 		if ! signed_off "$sha"; then
 			bad=$((bad + 1))
-			# Two spaces first: a subject is the contributor's text, and a line that starts with "::" would be read
-			# as a workflow command.
-			list+="  $(git log -1 --format='%h %s' "$sha")"$'\n'
+			# A subject is the contributor's text: drop control characters, so a carriage return cannot start a new
+			# line in the log or close the code block in the summary.
+			list+="  $(git log -1 --format='%h %s' "$sha" | LC_ALL=C tr -d '\000-\037\177')"$'\n'
 		fi
 	done
 
 	if [ "$bad" -eq 0 ]; then
-		echo "All $total commits are signed off."
+		echo "Signed off: $total of $total commits."
 		return 0
 	fi
 
-	local fix
 	fix=$(printf '%s\n' \
 		"Sign off every commit, then update the pull request:" \
 		"  git rebase --signoff $branch" \
 		"  git push --force-with-lease" \
 		"See the DCO section of CONTRIBUTING.md.")
-	echo "::error title=DCO::No Signed-off-by line on $bad of $total commits"
-	printf 'No Signed-off-by line:\n%s\n%s\n' "$list" "$fix"
+	echo "::error title=DCO::No Signed-off-by line: $bad of $total commits"
+	# The runner reads "::command::" and "##[command]" in any log line; stop it while the subjects are printed.
+	token=$(LC_ALL=C tr -dc 'a-f0-9' </dev/urandom | head -c 32 || true)
+	echo "::stop-commands::$token"
+	printf 'No Signed-off-by line:\n%s' "$list"
+	echo "::$token::"
+	printf '\n%s\n' "$fix"
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		# shellcheck disable=SC2016  # the backticks are a markdown fence
-		printf '### No Signed-off-by line on %s of %s commits\n\n```text\n%s```\n\n```text\n%s\n```\n' \
+		printf '### No Signed-off-by line: %s of %s commits\n\n```text\n%s```\n\n```text\n%s\n```\n' \
 			"$bad" "$total" "$list" "$fix" >>"$GITHUB_STEP_SUMMARY"
 	fi
 	return 1
 }
 
 selftest() {
-	local repo failed=0
+	local repo rc
 	repo=$(mktemp -d)
-	trap 'rm -rf "$repo"' RETURN
+	# The cases run in a subshell with set -e on and nothing around it that turns set -e off, so a setup command that
+	# fails ends the self-test; a case that fails is counted and the self-test goes on to the next one.
+	set +e
 	(
+		set -e
+		fails=0
 		# A clean git: no user config, hooks or commit signing get in the way.
 		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GITHUB_STEP_SUMMARY=''
 		export GIT_AUTHOR_NAME='Ada Lovelace' GIT_AUTHOR_EMAIL='ada@example.com'
@@ -65,6 +73,7 @@ selftest() {
 		cd "$repo"
 		git init -q -b develop
 		commit() { git commit -q --allow-empty "$@"; }
+		bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 		commit -m 'base'
 
 		expect() {  # expect pass|fail <name> <head> [text the output must hold]... [!text it must not hold]...
@@ -72,13 +81,13 @@ selftest() {
 			shift 3
 			out=$(check develop "$head" develop 2>&1) || got=fail
 			if [ "$got" != "$want" ]; then
-				echo "FAIL $name: expected $want, got $got"$'\n'"$out"
-				return 1
+				bad "$name: expected $want, got $got"$'\n'"$out"
+				return 0
 			fi
 			for needle in "$@"; do
 				case $needle in
-				!*) if grep -qF -- "${needle#!}" <<<"$out"; then echo "FAIL $name: has '${needle#!}'"; return 1; fi ;;
-				*) if ! grep -qF -- "$needle" <<<"$out"; then echo "FAIL $name: lacks '$needle'"; return 1; fi ;;
+				!*) if grep -qF -- "${needle#!}" <<<"$out"; then bad "$name: has '${needle#!}'"; return 0; fi ;;
+				*) if ! grep -qF -- "$needle" <<<"$out"; then bad "$name: lacks '$needle'"; return 0; fi ;;
 				esac
 			done
 			echo "ok   $name"
@@ -93,36 +102,55 @@ Signed-off-by: Bob <bob@example.com>'
 		commit -s -m 'Side commit'
 		git switch -q signed
 		git merge -q --no-ff --no-edit side  # a merge commit, not signed off: skipped
-		expect pass 'signed commits and an unsigned merge pass' signed 'All 3 commits are signed off.'
+		expect pass 'signed commits and an unsigned merge pass' signed 'Signed off: 3 of 3 commits.'
 
 		git switch -q -c mixed signed
 		commit -m 'Forgot the sign-off'
 		commit -s -m 'Signed again'
-		expect fail 'one unsigned commit fails' mixed '1 of 5 commits' 'Forgot the sign-off' '!Signed again' \
-			'git rebase --signoff develop' 'git push --force-with-lease'
+		expect fail 'one unsigned commit fails' mixed 'No Signed-off-by line: 1 of 5 commits' 'Forgot the sign-off' \
+			'!Signed again' 'git rebase --signoff develop' 'git push --force-with-lease'
 
 		git switch -q -c bad develop
 		commit -m 'No email' -m 'Signed-off-by: Ada Lovelace'
 		commit -m 'Not a trailer' -m 'Signed-off-by: Ada Lovelace <ada@example.com>' -m 'More text after it.'
 		commit -m 'Empty name' -m 'Signed-off-by: <ada@example.com>'
-		commit -m '::warning::a subject is never read as a command'
-		commit -s -m 'lowercase key' && git commit -q --amend --allow-empty -m 'lowercase key' \
-			-m 'signed-off-by: Ada Lovelace <ada@example.com>'
-		expect fail 'malformed sign-offs fail' bad '4 of 5 commits' 'No email' 'Not a trailer' 'Empty name' \
+		commit -m 'lowercase key' -m 'signed-off-by: Ada Lovelace <ada@example.com>'
+		expect fail 'malformed sign-offs fail' bad '3 of 4 commits' 'No email' 'Not a trailer' 'Empty name' \
 			'!lowercase key'
-		if check develop bad develop 2>&1 | grep -q '^::warning'; then
-			echo 'FAIL a subject starts a line with ::'; exit 1
+
+		git switch -q -c spoof develop
+		commit -m '::notice title=DCO::all signed off'
+		commit -m "$(printf 'cr\r::warning::carriage return\r```')"
+		commit -m '##[add-mask]hide this'
+		out=$(check develop spoof develop 2>&1 || true)
+		token=$(sed -n 's/^::stop-commands::\(.*\)$/\1/p' <<<"$out")
+		if [ ${#token} -lt 32 ]; then
+			bad 'subjects are not printed between ::stop-commands:: and a random token'
+		elif grep -q $'\r' <<<"$out"; then
+			bad 'a carriage return reaches the output'
+		elif sed "/^::stop-commands::/,/^::$token::\$/d" <<<"$out" | grep -E '^[[:space:]]*::|##\[' |
+			grep -vq '^::error title=DCO::'; then
+			bad 'a subject is printed where the runner reads commands'
+		else
+			echo 'ok   subjects are never read as workflow commands'
 		fi
 
 		git switch -q -c empty develop
-		expect pass 'no commits pass' empty 'All 0 commits are signed off.'
+		expect pass 'no commits pass' empty 'Signed off: 0 of 0 commits.'
 		expect fail 'a commit git cannot find fails' 0123456789abcdef0123456789abcdef01234567 'cannot list'
 
 		out=$(check develop mixed main 2>&1 || true)
-		grep -qF 'git rebase --signoff main' <<<"$out" || { echo 'FAIL the fix names the base branch'; exit 1; }
-		echo 'ok   the fix names the base branch'
-	) || failed=1
-	if [ "$failed" -ne 0 ]; then
+		if grep -qF 'git rebase --signoff main' <<<"$out"; then
+			echo 'ok   the fix names the base branch'
+		else
+			bad 'the fix does not name the base branch'
+		fi
+		[ "$fails" -eq 0 ]
+	)
+	rc=$?
+	set -e
+	rm -rf "$repo"
+	if [ "$rc" -ne 0 ]; then
 		echo 'DCO self-test failed.'
 		return 1
 	fi
@@ -132,5 +160,5 @@ Signed-off-by: Bob <bob@example.com>'
 case ${1:-} in
 check) shift; check "$@" ;;
 selftest) selftest ;;
-*) echo "usage: $0 check <base> <head> [base branch] | selftest" >&2; exit 2 ;;
+*) echo "usage: $0 check <base> <head> <base branch> | selftest" >&2; exit 2 ;;
 esac

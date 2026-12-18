@@ -4,7 +4,7 @@
 # pull_request_target runs this file and the script as they are on the base branch, so a pull request cannot change
 # the check that judges it, and a first-time contributor's pushes re-run it without a maintainer's approval. It is safe
 # because no code from the pull request runs: its commits are fetched as data and only their messages are read.
-# GitHub runs pull_request_target only for the workflow files a repository Actions policy names; this file is one.
+# The repository's Actions policy must name this file, as it does ui-evidence.yml, or GitHub does not run it.
 name: DCO
 
 on:
@@ -24,22 +24,18 @@ jobs:
     name: DCO
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v4  # the base branch; never check out the pull request here
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch the pull request's commits
-        env:
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          git fetch --no-tags origin "+refs/pull/${PR}/head:refs/remotes/pull/head"
-          # A push after this event moves the ref; fetch the commit the event names.
-          git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null || git fetch --no-tags origin "$HEAD_SHA"
+        # By sha: GitHub serves a pull request's commits from the base repository, forks included.
+        run: git fetch --no-tags origin "$HEAD_SHA"
       - name: Check every commit is signed off
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         # HEAD is the base branch as it is now, so commits merged into it since the pull request opened are not counted.
         run: bash .github/helper/dco.sh check HEAD "$HEAD_SHA" "$BASE_REF"
