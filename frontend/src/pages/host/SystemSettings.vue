@@ -355,7 +355,7 @@ const removeOpen = computed({
 
 <template>
   <div data-testid="page-system">
-    <PageHeader :title="__('System')" :subtitle="__('Site settings for Benchpress staff. Workspace admins do not see this section.')" />
+    <PageHeader :title="__('System')" :subtitle="__('Settings for the whole site. Only System Managers see this section; workspace admins do not.')" />
 
     <UiDataState :state="state" :label="__('System settings')" data-testid="system-state" @retry="load">
       <template #loading>

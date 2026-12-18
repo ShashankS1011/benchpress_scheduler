@@ -66,7 +66,7 @@ describe('Set up the workspace', () => {
     expect(keys.text()).toContain('Skipped')
     expect(keys.text()).toContain('Optional')
     expect(keys.text()).toContain('A System Manager adds the Google keys.')
-    expect(keys.text()).toContain('Who: System Manager (Benchpress support on a hosted site)')
+    expect(keys.text()).toContain('Who: System Manager (your site administrator)')
     expect(keys.find('[data-testid=setup-copy-request-integrations]').exists()).toBe(true)
     expect(keys.find('[data-testid=setup-action-integrations]').exists()).toBe(false)
 
@@ -102,7 +102,7 @@ describe('Set up the workspace', () => {
     await flushPromises()
     expect(writeText.mock.calls[0][0]).toContain('needs Google keys so hosts can connect their calendars')
     expect(w.get('[data-testid=setup-copy-request-integrations]').text()).toContain('Request copied')
-    expect(w.get('[data-testid=setup-copy-result-integrations]').text()).toBe('Send it to your System Manager or to Benchpress support.')
+    expect(w.get('[data-testid=setup-copy-result-integrations]').text()).toBe('Send it to your site administrator.')
   })
 
   it('collapses to Workspace is ready; What hosts do next opens a drawer, not a route', async () => {

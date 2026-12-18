@@ -40,7 +40,7 @@ async function run() {
         @click="run"
       />
     </span>
-    <p v-if="sent" role="status" class="text-sm text-ink-2">{{ __('Send it to your System Manager or to Benchpress support.') }}</p>
+    <p v-if="sent" role="status" class="text-sm text-ink-2">{{ __('Send it to your site administrator.') }}</p>
     <div v-if="failed" ref="box" class="grid gap-2">
       <p role="status" class="text-sm text-ink-2">{{ __('Could not copy. Select the text below and copy it yourself.') }}</p>
       <UiTextarea :model-value="message" readonly :rows="5" :label="__('Request')" hide-label :data-testid="'keys-request-text-' + props.provider" />

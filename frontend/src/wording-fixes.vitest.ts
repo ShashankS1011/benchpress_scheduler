@@ -52,7 +52,7 @@ describe('plain Google card for a Scheduler Admin', () => {
   // the admin now reads "Not configured" and who adds the keys. Only that line may say "keys"; it still names nobody.
   it('says Not configured and who adds the keys, never developer words', () => {
     expect(plainBadge(card()).label).toBe('Not configured')
-    expect(plainLine(card())).toBe('A System Manager adds these keys (Benchpress support on a hosted site). Until then hosts see Not configured.')
+    expect(plainLine(card())).toBe('A System Manager (your site administrator) adds these keys. Until then hosts see Not configured.')
     expect(plainLine(card({ state: 'not_connected' }))).toBe('Each host connects their own Google account on this page.')
     expect(plainBadge(card({ state: 'connected' })).label).toBe(badgeOf('connected').label)
     for (const s of ['not_configured', 'not_connected', 'connected', 'error', 'needs_reauth']) {

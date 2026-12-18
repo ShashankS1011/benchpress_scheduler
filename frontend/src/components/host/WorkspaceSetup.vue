@@ -109,7 +109,7 @@ function lines(s: SetupStep): string[] {
 
 /** "Who: ..." from `by` and `can_do`. A role, never a person. */
 function who(s: SetupStep): string {
-  if (s.by === 'system_manager') return s.can_do ? __('System Manager (you)') : __('System Manager (Benchpress support on a hosted site)')
+  if (s.by === 'system_manager') return s.can_do ? __('System Manager (you)') : __('System Manager (your site administrator)')
   return s.can_do ? __('Scheduler Admin (you)') : __('Scheduler Admin')
 }
 
@@ -213,7 +213,7 @@ function openHostsNext() {
             @click="copyRequest(s)"
           />
           <p aria-live="polite" class="text-sm text-ink-2" :data-testid="'setup-copy-result-' + s.key">
-            <template v-if="copied === s.key">{{ __('Send it to your System Manager or to Benchpress support.') }}</template>
+            <template v-if="copied === s.key">{{ __('Send it to your site administrator.') }}</template>
           </p>
           <div v-if="failed === s.key" class="w-full max-w-[35rem]">
             <p role="alert" class="mb-2 text-sm text-ink">{{ __('Could not copy. Select the text below and copy it yourself.') }}</p>

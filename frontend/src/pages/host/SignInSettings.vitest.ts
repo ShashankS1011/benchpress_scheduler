@@ -156,7 +156,7 @@ describe('Settings › Sign-in: ways in and the guard', () => {
     server.keys = [{ ...GOOGLE }]
     await show()
     await click('way-switch-password')
-    expect(tid('password-off-dialog')?.textContent).toContain('People then sign in with Google only, Benchpress staff included.')
+    expect(tid('password-off-dialog')?.textContent).toContain('People then sign in with Google only, site administrators included.')
     expect(sets()).toHaveLength(0)
     await click('password-off-confirm')
     expect(sets()).toEqual([['frappe.client.set_value', { doctype: 'System Settings', name: 'System Settings', fieldname: { disable_user_pass_login: 1 } }]])
