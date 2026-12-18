@@ -31,6 +31,8 @@ jobs:
         run: |
           pip install ruff
           ruff check benchpress_scheduler --isolated --select E9,F63,F7,F82 --target-version py314
+      - name: UI before and after check (self-test)
+        run: python .github/helper/ui_evidence.py selftest
 
   frontend:
     name: Frontend

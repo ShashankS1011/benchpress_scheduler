@@ -1,0 +1,34 @@
+# A pull request that changes a screen, a page or an email shows it: see CONTRIBUTING.md and .github/helper/ui_evidence.py.
+#
+# pull_request_target runs this file and the script as they are on the base branch, so a pull request cannot change
+# the check that judges it, and a first-time contributor's edits re-run it without a maintainer's approval. It is safe
+# because no code from the pull request runs: the description and the file list are only read through the API.
+name: UI before and after
+
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ui-evidence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    name: UI before and after
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4  # the base branch; never check out the pull request here
+        with:
+          persist-credentials: false
+      - name: Check the description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 .github/helper/ui_evidence.py check

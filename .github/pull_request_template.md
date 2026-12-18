@@ -11,7 +11,21 @@ Thanks for the pull request. Before you open it:
 - **What changed:** <!-- the change, as a user sees it -->
 - **How you tested it:** <!-- the steps, or the tests you ran. Write "not run" if you did not. -->
 
-<!-- A screen or an email changed: add a before and after screenshot. -->
+## Before and after
+
+<!--
+Required when the pull request changes a screen, a page or an email: the "UI before and after" check fails
+without it. Drag a screenshot of the same place before and after the change into
+the table, or a short video for a flow. A new screen: show where it is reached from before, and the screen after.
+Nothing visible changed (a refactor): write that here, and a maintainer adds the `no-ui-change` label.
+No screen, page or email changed: delete this section.
+-->
+
+| Before | After |
+| --- | --- |
+|  |  |
+
+## Checklist
 
 - [ ] Tests cover the change (Python in `benchpress_scheduler/tests`, Vitest in `frontend`).
 - [ ] Screens and emails follow [UI standards](https://github.com/Venkateshvenki404224/benchpress_scheduler/blob/develop/docs/UI-STANDARDS.md), if any changed.
