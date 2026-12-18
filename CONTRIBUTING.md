@@ -66,6 +66,11 @@ you already made on your branch: `git rebase --signoff develop`, then push with 
 
 The template asks for what changed, why, and how you tested it. Then:
 
+- **A change people can see shows it.** When the pull request changes a screen, a page or an email, its
+  description has a "Before and after" section: a screenshot of the same place before and after the change, or a
+  short video for a flow. The **UI before and after** check fails without it. If nothing visible changed, say so
+  there and a maintainer adds the `no-ui-change` label.
+
 - CI runs the lint, the frontend checks and unit tests, the server tests on the oldest and newest Frappe 16, an
   upgrade from the last release, and the Frappe Cloud build. All of it must pass before a merge. On your first pull
   request, a maintainer has to approve the CI run before it starts.
