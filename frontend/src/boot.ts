@@ -1,7 +1,8 @@
 // Boot object written into the page by the www controllers (window.sched_boot, plan 40 §3.1).
 // Host shell (/scheduler): {kind:'host', user, full_name, roles, is_admin, host, branding, settings, demo_mode,
-// demo_allowed, site_name}. Guest shell (/book): {kind:'guest', branding (public subset), privacy_url, consent_text,
-// show_powered_by, week_start, time_format, embed}. No secret or other person's data is ever in it.
+// demo_allowed, site_name, show_powered_by}. Guest shell (/book): {kind:'guest', branding (public subset),
+// privacy_url, consent_text, show_powered_by, week_start, time_format, embed}. Auth shell carries
+// show_powered_by too. Missing show_powered_by means on (the default). No secret or other person's data is ever in it.
 
 export interface Branding {
   organisation_name: string
@@ -67,10 +68,12 @@ export interface SchedBoot {
   /** The site language (System Settings `language`), e.g. 'en' or 'ar'. Both shells; additive key, T-24
    *  (41-api-changes.md item 4). UiProvider uses it for Reka's locale and reading direction; '' or missing = 'en'. */
   lang?: string
+  /** Scheduler Settings "show_powered_by": the "Powered by" credit (ProductCredit.vue). All shells; on by
+   *  default, so only an explicit false hides the credit. */
+  show_powered_by?: boolean
   // guest shell only
   privacy_url?: string
   consent_text?: string
-  show_powered_by?: boolean
   week_start?: string
   time_format?: string
   embed?: boolean
