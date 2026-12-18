@@ -48,6 +48,6 @@ function focusToggle(e: Event) {
     </template>
     <AppNav @navigate="closeNav" />
     <div class="mt-6"><GettingStarted @started="closeNav" /></div>
-    <p class="mt-4 px-1 text-xs text-ink-2"><ProductCredit /></p>
+    <ProductCredit class="mt-4 px-1 text-xs text-ink-2" />
   </UiDrawer>
 </template>

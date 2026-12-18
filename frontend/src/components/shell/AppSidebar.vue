@@ -19,7 +19,7 @@ import GettingStarted from './GettingStarted.vue'
     </div>
     <div class="shrink-0 px-3 pb-3 pt-2">
       <GettingStarted />
-      <p class="mt-3 px-1 text-xs text-ink-2"><ProductCredit /></p>
+      <ProductCredit class="mt-3 px-1 text-xs text-ink-2" />
     </div>
   </div>
 </template>

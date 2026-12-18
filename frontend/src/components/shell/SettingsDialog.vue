@@ -142,7 +142,7 @@ const ITEM =
           </div>
         </div>
         <div class="hidden px-3 pt-4 md:block"><WatchVideo video="settings" size="sm" /></div>
-        <p class="hidden px-4 pb-4 pt-6 text-xs text-ink-2 md:block"><ProductCredit /></p>
+        <ProductCredit class="hidden px-4 pb-4 pt-6 text-xs text-ink-2 md:block" />
       </nav>
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <div class="min-h-0 flex-1 overflow-y-auto" data-testid="settings-pane">
