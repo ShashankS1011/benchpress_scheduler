@@ -50,8 +50,8 @@ and how to run the tests. The frontend is Vue 3 in `frontend/`; the server is th
   change the way a user would: open the screens it touches, book the meeting, send the email. Passing CI is not
   enough, because CI never opens a screen. A pull request that its author has not run, or whose screenshots did not
   come from that run, is sent back or closed.
-- **AI assistance is fine; untested work is not.** Say so in the pull request. You are responsible for every line:
-  read it, run it on your bench and test it as if you had typed it.
+- **AI assistance is fine; untested work is not.** Say in the pull request that you used it. You are responsible
+  for every line: read it, run it on your bench and test it as if you had typed it.
 
 ## Sign off your commits (DCO)
 
@@ -76,9 +76,10 @@ The template asks for what changed, why, and how you tested it. Then:
 - **A change people can see shows it.** When the pull request changes a screen, a page or an email (the app in
   `frontend/src`, the pages in `www` and `landing`, the emails in `templates`, the files in `public`), its
   description has a "Before and after" section: a screenshot of the same place before and after the change, or a
-  short video for a flow. Take them from the app running your branch on your bench, the whole browser window as it
-  is. Mock-ups, collages, captions drawn on the image and generated pictures are not accepted. The **UI before and
-  after** check fails without the section, and runs again when you edit the description. If nothing visible
+  short video for a flow. Take both on your bench: the before on `develop`, the after on your branch, the whole
+  browser window as it is (for an email, the message as it arrives in Mailpit: see
+  [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). Mock-ups, collages, captions drawn on the image and generated
+  pictures are not accepted. The **UI before and after** check fails without the section, and runs again when you edit the description. If nothing visible
   changed, say so there and a maintainer adds the `no-ui-change` label.
 
   ```markdown

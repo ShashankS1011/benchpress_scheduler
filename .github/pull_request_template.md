@@ -16,8 +16,9 @@ Thanks for the pull request. Before you open it:
 <!--
 Required when the pull request changes a screen, a page or an email: the "UI before and after" check fails
 without it. Drag a screenshot of the same place before and after the change into
-the table, or a short video for a flow. Take them from the app running this branch on your machine, the whole
-browser window as it is: no mock-ups, collages, captions on the image or generated pictures. A new screen: show where it is reached from before, and the screen after.
+the table, or a short video for a flow. Take both on your own machine: the before on `develop`, the after on this
+branch, the whole browser window as it is (an email: as it arrives in Mailpit). No mock-ups, collages, captions on
+the image or generated pictures. A new screen: show where it is reached from before, and the screen after.
 Nothing visible changed (a refactor): write that here, and a maintainer adds the `no-ui-change` label.
 No screen, page or email changed: delete this section.
 -->
