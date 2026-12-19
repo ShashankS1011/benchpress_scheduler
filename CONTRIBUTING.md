@@ -74,13 +74,13 @@ don't need one.
 The template asks for what changed, why, and how you tested it. Then:
 
 - **A change people can see shows it.** When the pull request changes a screen, a page or an email (the app in
-  `frontend/src`, the pages in `www` and `landing`, the emails in `templates`, the files in `public`), its
-  description has a "Before and after" section: a screenshot of the same place before and after the change, or a
-  short video for a flow. Take both on your bench: the before on `develop`, the after on your branch, the whole
-  browser window as it is (for an email, the message as it arrives in Mailpit: see
-  [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). Mock-ups, collages, captions drawn on the image and generated
-  pictures are not accepted. The **UI before and after** check fails without the section, and runs again when you edit the description. If nothing visible
-  changed, say so there and a maintainer adds the `no-ui-change` label.
+  `frontend/src`, the pages in `www` and `landing`, the emails in `templates`, the files in `public`), its description
+  has a "Before and after" section: a screenshot of the same place before and after the change, or a short video for a
+  flow. Take both on your bench: the before on `develop`, the after on your branch, the whole browser window as it is
+  (for an email, the message as it arrives in Mailpit: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). Mock-ups,
+  collages, captions drawn on the image and generated pictures are not accepted. The **UI before and after** check
+  fails without the section, and runs again when you edit the description. If nothing visible changed, say so there
+  and a maintainer adds the `no-ui-change` label.
 
   ```markdown
   ## Before and after
