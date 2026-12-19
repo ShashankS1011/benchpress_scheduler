@@ -47,7 +47,7 @@ We are working on these for the 1.0 release.
 
 After 1.0, roughly in this order.
 
-- **Bookings in your Frappe CRM pipeline.** When Frappe CRM is installed on the same site, each booking finds or
+- **[Bookings in your Frappe CRM pipeline](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/58).** When Frappe CRM is installed on the same site, each booking finds or
   creates the lead or deal, adds a note with the answers, and links the meeting. Reps book from the lead page.
   Statuses can move when a meeting is booked, missed or held. Nothing a visitor types changes an existing record.
 - **[Booking pages and emails in the invitee's language](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/32).** Invitees see the booking page and get their emails in their
