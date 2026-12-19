@@ -19,8 +19,29 @@ permissions:
   contents: read
 
 jobs:
+  # A change that touches only docs (.github/helper/ci_scope.py lists which files count) skips the build and the
+  # tests. "CI passed" at the end is the one check branch protection requires: it passes when every job passed, or
+  # when the change is docs only and the jobs were skipped. Requiring each job by name would leave a docs-only pull
+  # request waiting for checks that never report, since a skipped matrix job reports under its unexpanded name.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 .github/helper/ci_scope.py check
+
   lint:
     name: Lint
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,9 +56,13 @@ jobs:
         run: python .github/helper/ui_evidence.py selftest
       - name: DCO check (self-test)
         run: bash .github/helper/dco.sh selftest
+      - name: CI scope (self-test)
+        run: python .github/helper/ci_scope.py selftest
 
   frontend:
     name: Frontend
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -73,6 +98,8 @@ jobs:
   # on the Node versions a bench group can have, so a deploy cannot fail where CI passed.
   frappe-cloud-versions:
     name: Frappe Cloud versions
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     outputs:
       versions: ${{ steps.versions.outputs.versions }}
@@ -125,6 +152,8 @@ jobs:
 
   server:
     name: Server tests (Frappe ${{ matrix.frappe }})
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # The app supports every Frappe 16 (compat.py): the first release on the oldest Node a v16 bench may have, and the
@@ -231,6 +260,8 @@ jobs:
   # `bench update` does: the patches must run on real data from that release (frappe/crm migration-test.yml).
   upgrade:
     name: Upgrade from the last release (bench migrate)
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -317,9 +348,33 @@ jobs:
           if-no-files-found: ignore
 
   # A night has no reviewer: without an issue a red run goes unseen (frappe/insights compat-matrix.yml).
+  # The one required check. A skipped job counts only when "What changed" found docs only; a failed or cancelled job,
+  # or "What changed" itself failing, fails it. The Frappe Cloud builds stay out of it, as they were never required:
+  # their names follow the Node versions Frappe Cloud uses.
+  ci-passed:
+    name: CI passed
+    needs: [changes, lint, frontend, frappe-cloud-versions, server, upgrade]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed, or the change is docs only
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          bad=$(jq -r --arg code "$CODE" 'to_entries[]
+            | select(.value.result != "success" and (.key == "changes" or $code != "false" or .value.result != "skipped"))
+            | "\(.key): \(.value.result)"' <<<"$RESULTS")
+          if [ -n "$bad" ]; then
+            echo "These jobs did not pass:"
+            echo "$bad"
+            exit 1
+          fi
+          if [ "$CODE" = "false" ]; then echo "Docs only: the build and the tests were skipped."; else echo "Every job passed."; fi
+
   report-nightly:
     name: Report a failed night
-    needs: [lint, frontend, frappe-cloud-versions, frappe-cloud, server, upgrade]
+    needs: [changes, lint, frontend, frappe-cloud-versions, frappe-cloud, server, upgrade]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     permissions:
