@@ -46,8 +46,12 @@ and how to run the tests. The frontend is Vue 3 in `frontend/`; the server is th
 - **Do not commit the build output.** git ignores it; every bench builds it.
 - **Say what users will notice** in the docs, and in [CHANGELOG.md](CHANGELOG.md) under an
   "Unreleased" heading at the top.
-- **AI assistance is fine.** Say so in the pull request. You are responsible for every line: read it, run it and
-  test it as if you had typed it.
+- **Run it on your machine.** Before you open the pull request, run your branch on your own bench and use the
+  change the way a user would: open the screens it touches, book the meeting, send the email. Passing CI is not
+  enough, because CI never opens a screen. A pull request that its author has not run, or whose screenshots were not
+  taken on their own bench, is sent back or closed.
+- **AI assistance is fine; untested work is not.** Say in the pull request that you used it. You are responsible
+  for every line: read it, run it on your bench and test it as if you had typed it.
 
 ## Sign off your commits (DCO)
 
@@ -70,10 +74,13 @@ don't need one.
 The template asks for what changed, why, and how you tested it. Then:
 
 - **A change people can see shows it.** When the pull request changes a screen, a page or an email (the app in
-  `frontend/src`, the pages in `www` and `landing`, the emails in `templates`, the files in `public`), its
-  description has a "Before and after" section: a screenshot of the same place before and after the change, or a
-  short video for a flow. The **UI before and after** check fails without it, and runs again when you edit the
-  description. If nothing visible changed, say so there and a maintainer adds the `no-ui-change` label.
+  `frontend/src`, the pages in `www` and `landing`, the emails in `templates`, the files in `public`), its description
+  has a "Before and after" section: a screenshot of the same place before and after the change, or a short video for a
+  flow. Take both on your bench: the before on `develop`, the after on your branch, the whole browser window as it is
+  (for an email, the message as it arrives in Mailpit: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). Mock-ups,
+  collages, captions drawn on the image and generated pictures are not accepted. The **UI before and after** check
+  fails without the section, and runs again when you edit the description. If nothing visible changed, say so there
+  and a maintainer adds the `no-ui-change` label.
 
   ```markdown
   ## Before and after
@@ -83,9 +90,11 @@ The template asks for what changed, why, and how you tested it. Then:
   | ![before](drag the screenshot here) | ![after](drag the screenshot here) |
   ```
 - CI runs the lint, the frontend checks and unit tests, the server tests on the oldest and newest Frappe 16, an
-  upgrade from the last release, and the Frappe Cloud build. All of it must pass before a merge. On your first pull
-  request, a maintainer has to approve the CI run before it starts.
-- A maintainer reviews it. Expect questions; answer them in the pull request, and push fixes as new commits.
+  upgrade from the last release, and the Frappe Cloud build. All of it must pass before a merge. A pull request that
+  changes only docs skips the build and the tests ([which files count](docs/DEVELOPMENT.md#ci-and-what-frappe-cloud-checks)).
+  On your first pull request, a maintainer has to approve the CI run before it starts.
+- A maintainer reviews it, and runs every screen change on their own bench before merging, to check it looks as your
+  screenshots show. Expect questions; answer them in the pull request, and push fixes as new commits.
 
 ## Licence
 
