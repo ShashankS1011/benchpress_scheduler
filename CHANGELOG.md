@@ -8,13 +8,19 @@ All notable changes to Benchpress Scheduler are listed here. The format follows
 
 ### Fixed
 
-- **The "Powered by Benchpress Scheduler" credit now follows the switch everywhere (#26).** Turning off **Show Powered by on booking pages** in Scheduler Settings also removes the credit inside the app, not only on booking pages, and no empty padded line is left where it was.
 - **A site that already has "Sign in with Google" no longer asks for Google keys again (#45).** When Google Settings
   has no client but a Google Social Login Key has a client ID and secret, the workspace Google card says so, and a
   System Manager can use that client for Calendar, Meet and Gmail with one click (**Use these keys** in the key
   dialog). The server copies the client, so its secret never reaches the browser. The dialog lists what Google Cloud
   still needs: the redirect addresses registered on that client, and the Calendar and Gmail APIs turned on. A
   Scheduler Admin reads that the keys exist and that a System Manager can use them.
+- **Screens name your site administrator, not "Benchpress staff" (#46).** On a site you host yourself nobody from
+  Benchpress is involved, so the setup card, the Google keys request, the Email page, the dashboard email
+  warning, the health panel, the System page and the sign-in warnings now say "System Manager (your site administrator)" or "your site administrator". The Settings
+  group for System Managers is now called **Site administration**.
+- **The "Powered by Benchpress Scheduler" credit now follows the switch everywhere (#26).** Turning off **Show
+  Powered by on booking pages** in Scheduler Settings also removes the credit inside the app, not only on booking
+  pages, and no empty padded line is left where it was.
 
 ## [0.3.2] - 2026-12-17
 
