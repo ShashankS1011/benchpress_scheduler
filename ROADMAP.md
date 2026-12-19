@@ -47,6 +47,9 @@ We are working on these for the 1.0 release.
 
 After 1.0, roughly in this order.
 
+- **[Bookings in your Frappe CRM pipeline](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/58).** When Frappe CRM is installed on the same site, each booking finds or
+  creates the lead or deal, adds a note with the answers, and links the meeting. Reps book from the lead page.
+  Statuses can move when a meeting is booked, missed or held. Nothing a visitor types changes an existing record.
 - **[Booking pages and emails in the invitee's language](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/32).** Invitees see the booking page and get their emails in their
   own language, whatever language the site uses.
 - **[SMS confirmations and reminders](https://github.com/Venkateshvenki404224/benchpress_scheduler/issues/33).** Text invitees through the SMS gateway your Frappe site already uses. You pay
@@ -80,9 +83,12 @@ We want these. Any of them can move up when Next has room, when many people ask,
 - **More from your AI assistant.** Book, move and cancel meetings from an assistant. A short brief before each meeting
   from the invitee's answers, using your own AI provider key.
 - **WhatsApp** confirmations and reminders, through Frappe's WhatsApp app.
-- **Frappe apps working together.** Leave and holidays from Frappe HR block your slots. Bookings land on the lead in
-  Frappe CRM. Agents send a booking link from a Helpdesk ticket. Bookings link to the ERPNext customer, and a paid
-  booking makes a sales invoice. Each one works only when that app is installed, and none is required.
+- **More with Frappe CRM.** A known lead or customer is booked with its owner. A new lead gets a booking link at
+  once, and its owner hears if no one books. Reports from booking to won deal, by campaign. Our booking events in
+  Frappe's automation flows. The lead's stage and notes on the booking, for the host.
+- **Frappe apps working together.** Leave and holidays from Frappe HR block your slots. Agents send a booking link
+  from a Helpdesk ticket. Bookings link to the ERPNext customer, and a paid booking makes a sales invoice. Each one
+  works only when that app is installed, and none is required.
 - **One page per invitee** with all their past bookings, kept on Frappe's contacts.
 - **On the booking page.** Links that work once. Proposing a few times for the invitee to pick from. Several lengths
   on one event type. Invitees bringing a guest. Times on the hour only. Sending invitees to your own page after
