@@ -90,8 +90,9 @@ The template asks for what changed, why, and how you tested it. Then:
   | ![before](drag the screenshot here) | ![after](drag the screenshot here) |
   ```
 - CI runs the lint, the frontend checks and unit tests, the server tests on the oldest and newest Frappe 16, an
-  upgrade from the last release, and the Frappe Cloud build. All of it must pass before a merge. On your first pull
-  request, a maintainer has to approve the CI run before it starts.
+  upgrade from the last release, and the Frappe Cloud build. All of it must pass before a merge. A pull request that
+  changes only docs skips the build and the tests ([which files count](docs/DEVELOPMENT.md#ci-and-what-frappe-cloud-checks)).
+  On your first pull request, a maintainer has to approve the CI run before it starts.
 - A maintainer reviews it, and runs every screen change on their own bench before merging, to check it looks as your
   screenshots show. Expect questions; answer them in the pull request, and push fixes as new commits.
 

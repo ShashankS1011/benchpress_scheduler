@@ -43,11 +43,13 @@ CI (`.github/workflows/ci.yml`) runs on every pull request, on each push to `mai
 
 | Job | What it proves |
 | :-- | :-- |
+| What changed | Whether the change touches only docs: then every job below is skipped. The docs are `docs/`, the Markdown files at the root except `DESIGN.md`, `LICENSE`, the issue forms, the pull request template and the README pictures (`.github/helper/ci_scope.py`). Anything else, the nightly run and a manual run run everything |
 | Lint, Frontend | Python errors (Ruff); type check, unit tests, UI kit, design and bundle checks, on the newest Node 24 |
 | Frappe Cloud build (Node …) | Frappe Cloud's own pre-build checks pass, and the build bench runs succeeds, on the **lowest Node the app declares** and on **Frappe Cloud's Node for a new Version 16 bench group** |
 | Server tests (Frappe v16.0.0, version-16) | The app installs and its tests pass on the first and the newest Frappe 16; every module imports |
 | Upgrade from the last release | A site on the last release tag moves to this code with `bench build` and `bench migrate`, as a Frappe Cloud update does |
 | Report a failed night | A red night opens or updates an issue labelled `nightly-ci` |
+| CI passed | The one check branch protection requires: every job passed, or the change is docs only and the jobs were skipped. The Frappe Cloud builds are not part of it |
 
 Frappe Cloud checks an app before it builds the bench image ([frappe/agent `builder.py`](https://github.com/frappe/agent/blob/master/agent/builder.py), `ImageBuilder._validate`): the bench's Python against `requires-python`, the bench's Node against `engines.node` of every `package.json` at the root and one folder down, and the bench's Frappe against `[tool.bench.frappe-dependencies]`. Then the build runs `yarn install --frozen-lockfile` and `yarn build` at the app root, and Yarn refuses any package in `frontend/yarn.lock` whose own `engines.node` leaves out the bench's Node. CI used to build on the newest Node 24 only, so a dependency that needs a later 24 passed CI and failed on a bench group with an earlier one (16 Dec 2026: `nopt@10.0.1` needs 24.15, the bench group had 24.12.0).
 
