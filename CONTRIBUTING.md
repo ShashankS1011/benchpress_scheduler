@@ -48,8 +48,8 @@ and how to run the tests. The frontend is Vue 3 in `frontend/`; the server is th
   "Unreleased" heading at the top.
 - **Run it on your machine.** Before you open the pull request, run your branch on your own bench and use the
   change the way a user would: open the screens it touches, book the meeting, send the email. Passing CI is not
-  enough, because CI never opens a screen. A pull request that its author has not run, or whose screenshots did not
-  come from that run, is sent back or closed.
+  enough, because CI never opens a screen. A pull request that its author has not run, or whose screenshots were not
+  taken on their own bench, is sent back or closed.
 - **AI assistance is fine; untested work is not.** Say in the pull request that you used it. You are responsible
   for every line: read it, run it on your bench and test it as if you had typed it.
 
