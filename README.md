@@ -283,8 +283,9 @@ More detail: [Assignment rules](docs/ASSIGNMENT-RULES.md).
 ## What's next
 
 Now, for 1.0: an install command that gives the current release, translations that work, privacy requests for
-invitees, a published API, a public demo and a Frappe Cloud Marketplace listing. After that: booking pages in the
-invitee's language, SMS reminders, Zoom, Outlook and Teams, and routing forms. Payments and workflows come later.
+invitees, a published API, a public demo and a Frappe Cloud Marketplace listing. After that: bookings in your
+Frappe CRM pipeline, booking pages in the invitee's language, SMS reminders, Zoom, Outlook and Teams, and routing
+forms. Payments and workflows come later.
 Benchpress Scheduler stays fully open: no feature will move to a closed or paid edition.
 
 The [roadmap](ROADMAP.md) has the full list, what we will not build and why, and how to ask for a feature. Follow
